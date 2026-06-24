@@ -65,6 +65,24 @@ public final class CollinsModMenu implements ModMenuApi {
             .setSaveConsumer((Text v) -> cfg.hwAccelBackend = v.getString())
             .build());
 
+        general.addEntry(eb.startBooleanToggle(Text.translatable("config.collins.prefer_streaming"), cfg.preferStreaming)
+            .setDefaultValue(true)
+            .setTooltip(Text.translatable("config.collins.prefer_streaming.tooltip"))
+            .setSaveConsumer(v -> cfg.preferStreaming = v)
+            .build());
+
+        general.addEntry(eb.startBooleanToggle(Text.translatable("config.collins.adaptive_bitrate"), cfg.adaptiveBitrate)
+            .setDefaultValue(true)
+            .setTooltip(Text.translatable("config.collins.adaptive_bitrate.tooltip"))
+            .setSaveConsumer(v -> cfg.adaptiveBitrate = v)
+            .build());
+
+        general.addEntry(eb.startBooleanToggle(Text.translatable("config.collins.gpu_yuv"), cfg.gpuYuvConversion)
+            .setDefaultValue(true)
+            .setTooltip(Text.translatable("config.collins.gpu_yuv.tooltip"))
+            .setSaveConsumer(v -> cfg.gpuYuvConversion = v)
+            .build());
+
         return builder.build();
     }
 }

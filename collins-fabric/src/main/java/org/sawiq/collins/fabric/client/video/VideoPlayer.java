@@ -194,6 +194,19 @@ public final class VideoPlayer {
     // only when playback ends or the grabber is stopped.
     private ProgressiveDownloadStream progressiveStream = null;
 
+    // ── Adaptive bitrate state ───────────────────────────────────────
+    // Tracks frame-grab latency during HLS playback and triggers
+    // mid-stream quality switches when the network can't sustain the
+    // current variant.
+    private AbrController abrController = null;
+    private String hlsMasterUrl = null;
+    // The variant URL currently being played (set after variant selection).
+    // Used for mid-stream switches — we restart the grabber with a new URL.
+    private volatile String currentVariantUrl = null;
+    // Set by the decode loop when ABR wants to switch variants.
+    // Checked by the outer playOnce loop to restart the grabber.
+    private volatile boolean abrSwitchRequested = false;
+
     private record CachedMeta(String resolvedUrl, boolean forceMp4Demuxer, int videoW, int videoH, double fps, long durationMs, long cachedAtMs) {
     }
 
@@ -247,6 +260,12 @@ public final class VideoPlayer {
         this.startPosMs = Math.max(0L, startPosMs);
         this.gain = Math.max(0f, gain);
         this.startRequestEpochMs = System.currentTimeMillis();
+
+        // Reset ABR state for the new session
+        this.abrController = null;
+        this.hlsMasterUrl = null;
+        this.currentVariantUrl = null;
+        this.abrSwitchRequested = false;
 
         // Уникальный ID сессии для защиты от дублирования
         final long mySessionId = System.nanoTime();
@@ -354,7 +373,10 @@ public final class VideoPlayer {
                 long requestEpochMs = first ? startRequestEpochMs : 0L;
                 first = false;
 
-                boolean ok = playOnce(url, blocksW, blocksH, seekMs, requestEpochMs, preferredYoutubeHeight, mySessionId);
+                // After an ABR switch, use the new variant URL instead of the original.
+                String effectiveUrl = (currentVariantUrl != null) ? currentVariantUrl : url;
+
+                boolean ok = playOnce(effectiveUrl, blocksW, blocksH, seekMs, requestEpochMs, preferredYoutubeHeight, mySessionId);
                 if (!ok) {
                     failStreak++;
                     if (!loop) break;
@@ -549,6 +571,42 @@ public final class VideoPlayer {
                     // FFmpeg handles HLS redirects natively; the extra HTTP roundtrips here
                     // were adding 2-5s per live stream startup with no benefit.
                     dbg("playOnce: live/platform stream, skipping HTTP probe and resolve");
+
+                    // For direct .m3u8 URLs (not from Twitch/YouTube which already
+                    // resolved to a specific variant), parse the master playlist and
+                    // pick the best variant within the user's quality budget. This
+                    // avoids FFmpeg's unpredictable default ABR selection.
+                    if (CollinsClientConfig.get().adaptiveBitrate
+                            && url.toLowerCase(Locale.ROOT).endsWith(".m3u8")
+                            && !url.contains("proxy.m3u8")) {
+                        try {
+                            java.util.List<HlsVariantPicker.VariantInfo> variants = HlsVariantPicker.listVariants(url, "Mozilla/5.0 (Collins/HLS)");
+                            if (variants.size() >= 2) {
+                                // Find the best variant within preferredYoutubeHeight
+                                int target = preferredYoutubeHeight > 0 ? preferredYoutubeHeight : 1080;
+                                int bestIdx = -1;
+                                int bestH = -1;
+                                for (int i = 0; i < variants.size(); i++) {
+                                    int vh = variants.get(i).height();
+                                    if (vh > 0 && vh <= target && vh > bestH) {
+                                        bestH = vh;
+                                        bestIdx = i;
+                                    }
+                                }
+                                if (bestIdx < 0) bestIdx = 0; // fallback: lowest
+                                String variantUrl = variants.get(bestIdx).url();
+                                dbg("playOnce: HLS variant selected " + variants.get(bestIdx).height()
+                                        + "p from " + variants.size() + " variants (target=" + target + "p)");
+                                url = variantUrl;
+                                hlsMasterUrl = url; // store for potential ABR switching
+                                // Initialize ABR controller with all variants
+                                abrController = new AbrController();
+                                abrController.setVariants(variants, bestIdx);
+                            }
+                        } catch (Exception e) {
+                            dbg("playOnce: HLS variant selection failed: " + e.getMessage());
+                        }
+                    }
                 } else {
                     String resolved = UrlResolver.tryResolveUrl(url);
                     if (resolved != null) {
@@ -1194,6 +1252,23 @@ public final class VideoPlayer {
                         long grabUs = (grabEnd - grabStart) / 1000L;
                         long convertUs = (convertEnd - convertStart) / 1000L;
                         if (grabUs > maxGrabUs) maxGrabUs = grabUs;
+
+                        // Feed grab latency to ABR controller for adaptive switching
+                        if (abrController != null && abrController.isEnabled()) {
+                            AbrController.Action abrAction = abrController.recordGrab(grabUs);
+                            if (abrAction != AbrController.Action.NONE) {
+                                String newVariantUrl = abrController.variantUrlFor(abrAction);
+                                if (newVariantUrl != null) {
+                                    dbg("ABR: switching " + abrAction + " to variant idx="
+                                        + (abrAction == AbrController.Action.DOWNSCALE
+                                            ? abrController.currentIndex() - 1
+                                            : abrController.currentIndex() + 1)
+                                        + " (grab=" + grabUs + "us)");
+                                    currentVariantUrl = newVariantUrl;
+                                    abrSwitchRequested = true;
+                                }
+                            }
+                        }
                         if (convertUs > maxConvertUs) maxConvertUs = convertUs;
                         if (convertEnd - lastDecodeLogNs >= DECODE_LOG_INTERVAL_NS) {
                             lastDecodeLogNs = convertEnd;
@@ -1260,7 +1335,11 @@ public final class VideoPlayer {
                     sink.onFrame(out, target.w(), target.h(), relativeTs);
                 }
 
-                if (ended) {
+                if (abrSwitchRequested) {
+                    // ABR wants to switch variants: break out of the decode loop.
+                    // The outer runLoop will restart playOnce with currentVariantUrl.
+                    dbg("playOnce: ABR switch requested, breaking decode loop");
+                } else if (ended) {
                     sink.onEnded(durationMs);
                 }
 
@@ -1332,6 +1411,13 @@ public final class VideoPlayer {
             return false;
         }
 
+        // If ABR requested a switch, don't signal ended — just return true
+        // so runLoop restarts playOnce with the new variant URL.
+        if (abrSwitchRequested) {
+            abrSwitchRequested = false;
+            abrController.onSwitched(abrController.lastAction());
+            dbg("playOnce: returning for ABR restart with new variant");
+        }
         return true;
     }
 

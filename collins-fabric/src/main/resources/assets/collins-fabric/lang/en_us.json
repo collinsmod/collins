@@ -9,6 +9,12 @@
   "config.collins.hardware_decoding.tooltip": "Use GPU-accelerated video decoding when available. Falls back to software automatically.",
   "config.collins.hwaccel_backend": "Hardware decoder backend",
   "config.collins.hwaccel_backend.tooltip": "Auto-detect picks the best backend for your OS (VideoToolbox/D3D11VA/VAAPI).",
+  "config.collins.prefer_streaming": "Prefer streaming over caching",
+  "config.collins.prefer_streaming.tooltip": "Stream video directly over HTTP instead of downloading to disk first. Faster start, but requires stable connection.",
+  "config.collins.adaptive_bitrate": "Adaptive bitrate (HLS)",
+  "config.collins.adaptive_bitrate.tooltip": "Automatically adjust HLS stream quality based on network conditions. Only applies to live streams with multiple quality variants.",
+  "config.collins.gpu_yuv": "GPU YUV conversion",
+  "config.collins.gpu_yuv.tooltip": "Convert YUV video to RGB on the GPU using custom shaders. Reduces CPU load significantly."
   "text.collins.youtube.quality": "  Quality: ",
   "text.collins.youtube.quality.current": "Local YouTube quality: %s",
   "text.collins.youtube.quality.set": "Local YouTube quality set to: %s",

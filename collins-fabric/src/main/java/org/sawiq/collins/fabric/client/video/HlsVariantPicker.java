@@ -34,6 +34,46 @@ public final class HlsVariantPicker {
     private HlsVariantPicker() {
     }
 
+    /** Parsed variant from a master playlist. */
+    public record VariantInfo(String url, int height, long bandwidth) {
+    }
+
+    /**
+     * Fetches and parses the master playlist, returning all variants
+     * ordered by height ascending.
+     *
+     * @return list of {@link VariantInfo}, or empty list on failure.
+     */
+    public static List<VariantInfo> listVariants(String masterUrl, String userAgent) {
+        if (masterUrl == null || masterUrl.isBlank()) return List.of();
+        try {
+            String text = fetch(masterUrl, userAgent);
+            if (text == null || text.isBlank()) return List.of();
+
+            List<VariantInfo> out = new ArrayList<>();
+            Matcher m = STREAM_INF.matcher(text);
+            while (m.find()) {
+                String attrs = m.group(1);
+                String url = m.group(2).trim();
+                if (url.isEmpty() || url.startsWith("#")) continue;
+
+                Matcher rm = RESOLUTION.matcher(attrs);
+                int h = rm.find() ? safeInt(rm.group(1)) : 0;
+                Matcher bm = BANDWIDTH.matcher(attrs);
+                long bw = bm.find() ? safeLong(bm.group(1)) : 0L;
+
+                out.add(new VariantInfo(absolutize(masterUrl, url), h, bw));
+            }
+            out.sort((a, b) -> {
+                int c = Integer.compare(a.height, b.height);
+                return c != 0 ? c : Long.compare(a.bandwidth, b.bandwidth);
+            });
+            return out;
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
     /**
      * @return absolute variant URL or {@code null} if anything goes wrong;
      *         caller should fall back to handing the master URL to FFmpeg.
