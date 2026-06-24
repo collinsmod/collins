@@ -988,6 +988,15 @@ public final class VideoPlayer {
             }
             if (!isProgressive) {
                 FFmpegOptions.applyNetOptions(g, url, resolvedPlatformLive);
+
+                // Pre-input seek: set 'ss' before start() so FFmpeg can use
+                // HTTP Range (or lseek for local files) to position the input
+                // near the target before the demuxer opens. This avoids
+                // downloading and discarding the file prefix.
+                long preSeekMs = resolvedPlatformLive ? 0L : seekMs;
+                if (preSeekMs > 0) {
+                    SeekOptimizer.applyPreSeek(g, preSeekMs);
+                }
             }
             g.setImageWidth(target.w());
             g.setImageHeight(target.h());
@@ -1051,40 +1060,18 @@ public final class VideoPlayer {
             // and a subsequent playback uses the cached file.
             if (!isProgressive && effectiveSeekMs > 0) {
                 long seekTargetUs = effectiveSeekMs * 1000L;
-                try {
-                    g.setTimestamp(seekTargetUs);
-                } catch (Exception e) {
-                }
+                boolean isHttp = url != null && (url.startsWith("http://") || url.startsWith("https://"));
 
-                try {
-                    long nowUs = g.getTimestamp();
-                    if (nowUs >= 0 && nowUs + 50_000L < seekTargetUs) {
-                        int skipped = 0;
+                SeekOptimizer.SeekResult sr = SeekOptimizer.performSeek(
+                        g, seekTargetUs, isHttp,
+                        () -> running && sessionId == mySessionId);
 
-                        long needUs = Math.max(0L, seekTargetUs - nowUs);
-                        long needMs = needUs / 1000L;
-
-                        int maxSkipped = (int) Math.min(20_000L, Math.max(600L, (long) (fps * (needMs / 1000.0) + 120)));
-
-                        long startSkipNs = System.nanoTime();
-                        long maxSkipNs = 2_000_000_000L;
-
-                        while (running && sessionId == mySessionId && skipped < maxSkipped) {
-                            if (System.nanoTime() - startSkipNs > maxSkipNs) break;
-                            Frame f = g.grab();
-                            if (f == null) break;
-
-                            long ts = f.timestamp;
-                            if (ts <= 0) ts = g.getTimestamp();
-
-                            if (ts >= seekTargetUs - 50_000L) {
-                                break;
-                            }
-
-                            skipped++;
-                        }
-                    }
-                } catch (Exception ignored) {
+                if (sr.landed() && sr.skipped() > 0) {
+                    dbg("playOnce: seek landed at " + sr.actualUs() / 1000L + "ms"
+                        + " gap=" + sr.gapMs() + "ms skipped=" + sr.skipped() + " frames");
+                } else if (sr.landed() && sr.gapMs() > 0) {
+                    dbg("playOnce: seek to keyframe, gap=" + sr.gapMs()
+                        + "ms (skipping frame-by-frame, starting from keyframe)");
                 }
             }
 
