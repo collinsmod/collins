@@ -10,9 +10,9 @@ import org.sawiq.collins.fabric.client.config.CollinsClientConfig;
 import org.sawiq.collins.fabric.client.net.CollinsNet;
 import org.sawiq.collins.fabric.client.update.ModrinthVersionChecker;
 import org.sawiq.collins.fabric.client.update.UpdateAvailableScreen;
-import org.sawiq.collins.fabric.client.video.VideoScreenManager;
-import org.sawiq.collins.fabric.client.video.VideoScreenRenderer;
-import org.sawiq.collins.fabric.client.video.YouTubeResolver;
+import org.sawiq.collins.fabric.client.video.screen.VideoScreenManager;
+import org.sawiq.collins.fabric.client.video.screen.VideoScreenRenderer;
+import org.sawiq.collins.fabric.client.video.source.YouTubeResolver;
 
 public final class CollinsFabricClient implements ClientModInitializer {
 

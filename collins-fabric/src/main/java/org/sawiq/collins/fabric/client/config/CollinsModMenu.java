@@ -7,7 +7,7 @@ import me.shedaniel.clothconfig2.api.ConfigCategory;
 import me.shedaniel.clothconfig2.api.ConfigEntryBuilder;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.text.Text;
-import org.sawiq.collins.fabric.client.video.HwAccelBackend;
+import org.sawiq.collins.fabric.client.video.decode.HwAccelBackend;
 
 import java.util.ArrayList;
 import java.util.List;

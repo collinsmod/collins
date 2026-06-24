@@ -3,8 +3,8 @@ package org.sawiq.collins.fabric.client.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
-import org.sawiq.collins.fabric.client.video.HwAccelBackend;
-import org.sawiq.collins.fabric.client.video.YouTubeQuality;
+import org.sawiq.collins.fabric.client.video.decode.HwAccelBackend;
+import org.sawiq.collins.fabric.client.video.source.YouTubeQuality;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;

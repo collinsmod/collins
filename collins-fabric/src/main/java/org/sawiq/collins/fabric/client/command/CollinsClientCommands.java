@@ -11,12 +11,12 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import org.sawiq.collins.fabric.client.config.CollinsClientConfig;
 import org.sawiq.collins.fabric.client.util.TimeFormatUtil;
-import org.sawiq.collins.fabric.client.video.VideoCache;
-import org.sawiq.collins.fabric.client.video.VideoPlayer;
-import org.sawiq.collins.fabric.client.video.VideoScreen;
-import org.sawiq.collins.fabric.client.video.VideoScreenManager;
-import org.sawiq.collins.fabric.client.video.YouTubeResolver;
-import org.sawiq.collins.fabric.client.video.YouTubeQuality;
+import org.sawiq.collins.fabric.client.video.source.VideoCache;
+import org.sawiq.collins.fabric.client.video.screen.VideoPlayer;
+import org.sawiq.collins.fabric.client.video.screen.VideoScreen;
+import org.sawiq.collins.fabric.client.video.screen.VideoScreenManager;
+import org.sawiq.collins.fabric.client.video.source.YouTubeResolver;
+import org.sawiq.collins.fabric.client.video.source.YouTubeQuality;
 
 public final class CollinsClientCommands {
 

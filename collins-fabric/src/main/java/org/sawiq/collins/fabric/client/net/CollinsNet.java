@@ -3,7 +3,7 @@ package org.sawiq.collins.fabric.client.net;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import org.sawiq.collins.fabric.client.state.ScreenState;
-import org.sawiq.collins.fabric.client.video.YouTubeQuality;
+import org.sawiq.collins.fabric.client.video.source.YouTubeQuality;
 import org.sawiq.collins.fabric.net.CollinsMainC2SPayload;
 import org.sawiq.collins.fabric.net.CollinsMainS2CPayload;
 
@@ -177,7 +177,7 @@ public final class CollinsNet {
                     ));
                 }
 
-                org.sawiq.collins.fabric.client.video.VideoScreenManager.applySync(SCREENS);
+                org.sawiq.collins.fabric.client.video.screen.VideoScreenManager.applySync(SCREENS);
                 if (DEBUG) System.out.println("[Collins] SYNC v1 received: " + count + " screens");
                 return;
             }
@@ -259,7 +259,7 @@ public final class CollinsNet {
                 }
             }
 
-            org.sawiq.collins.fabric.client.video.VideoScreenManager.applySync(SCREENS);
+            org.sawiq.collins.fabric.client.video.screen.VideoScreenManager.applySync(SCREENS);
             if (DEBUG) System.out.println("[Collins] SYNC v" + version + " received: " + count + " screens");
         }
     }

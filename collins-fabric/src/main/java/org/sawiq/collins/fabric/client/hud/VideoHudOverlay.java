@@ -8,8 +8,8 @@ import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import org.sawiq.collins.fabric.client.util.TimeFormatUtil;
-import org.sawiq.collins.fabric.client.video.VideoScreen;
-import org.sawiq.collins.fabric.client.video.VideoScreenManager;
+import org.sawiq.collins.fabric.client.video.screen.VideoScreen;
+import org.sawiq.collins.fabric.client.video.screen.VideoScreenManager;
 
 public final class VideoHudOverlay {
 
