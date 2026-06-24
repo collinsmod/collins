@@ -32,11 +32,15 @@ dependencies {
 
     modImplementation(include("maven.modrinth:cloth-config:15.0.140+fabric"))
     modImplementation("maven.modrinth:modmenu:11.0.3")
+
+    // ── Test ──────────────────────────────────────────────────────────
+    testImplementation "org.junit.jupiter:junit-jupiter-api:5.10.2"
+    testImplementation "org.junit.jupiter:junit-jupiter-params:5.10.2"
+    testRuntimeOnly "org.junit.jupiter:junit-jupiter-engine:5.10.2"
 }
 
 processResources {
     inputs.property "version", project.version
-
     filesMatching("fabric.mod.json") {
         expand "version": project.version
     }
@@ -49,4 +53,8 @@ java {
 
 tasks.named("remapJar") {
     addNestedDependencies = true
+}
+
+test {
+    useJUnitPlatform()
 }
