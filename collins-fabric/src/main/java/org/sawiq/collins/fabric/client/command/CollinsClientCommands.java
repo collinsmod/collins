@@ -11,6 +11,7 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import org.sawiq.collins.fabric.client.config.CollinsClientConfig;
 import org.sawiq.collins.fabric.client.util.TimeFormatUtil;
+import org.sawiq.collins.fabric.client.video.VideoCache;
 import org.sawiq.collins.fabric.client.video.VideoPlayer;
 import org.sawiq.collins.fabric.client.video.VideoScreen;
 import org.sawiq.collins.fabric.client.video.VideoScreenManager;
@@ -80,7 +81,7 @@ public final class CollinsClientCommands {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null) return 0;
 
-        VideoPlayer.CacheInfo info = VideoPlayer.getCacheInfo();
+        VideoCache.CacheInfo info = VideoCache.getCacheInfo();
 
         Text msg = PREFIX.copy()
             .append(Text.translatable("text.collins.cache.title").setStyle(Style.EMPTY.withColor(GREEN)))
@@ -107,7 +108,7 @@ public final class CollinsClientCommands {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null) return 0;
 
-        VideoPlayer.openCacheFolder();
+        VideoCache.openCacheFolder();
         client.player.sendMessage(PREFIX.copy().append(
             Text.translatable("text.collins.cache.opened").setStyle(Style.EMPTY.withColor(GREEN))), false);
         return Command.SINGLE_SUCCESS;
@@ -131,7 +132,7 @@ public final class CollinsClientCommands {
             return 0;
         }
 
-        boolean deleted = VideoPlayer.deleteCachedFile(path);
+        boolean deleted = VideoCache.deleteCachedFile(path);
         if (deleted) {
             VideoScreenManager.clearPendingDeletePath();
             client.player.sendMessage(PREFIX.copy().append(
@@ -147,7 +148,7 @@ public final class CollinsClientCommands {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null) return 0;
 
-        long deleted = VideoPlayer.clearCache();
+        long deleted = VideoCache.clearCache();
         long deletedMb = deleted / (1024L * 1024L);
 
         VideoScreenManager.clearDeletePromptHistory();

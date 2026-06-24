@@ -388,7 +388,7 @@ public final class VideoScreenManager {
     public static boolean deletePendingFile() {
         String path = pendingDeletePath;
         if (path != null && !path.isEmpty()) {
-            boolean deleted = VideoPlayer.deleteCachedFile(path);
+            boolean deleted = VideoCache.deleteCachedFile(path);
             if (deleted) {
                 pendingDeletePath = null;
             }
