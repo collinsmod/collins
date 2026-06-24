@@ -177,6 +177,15 @@ public final class VideoPlayer {
     private volatile VideoAudioPlayer currentAudio;
     private volatile long startRequestEpochMs = 0;
 
+    // ── Streaming retry state ────────────────────────────────────────────
+    // When StreamPolicy allows direct HTTP streaming, these fields record
+    // the original URL + probe result so that if FFmpeg's meta probe fails,
+    // we can fall back to the disk-cache path without re-probing.
+    private boolean streamingAttempted = false;
+    private String streamingOriginalUrl = null;
+    private UrlResolver.ProbeResult streamingProbeResult = null;
+    private String streamingCtLower = null;
+
     private record CachedMeta(String resolvedUrl, boolean forceMp4Demuxer, int videoW, int videoH, double fps, long durationMs, long cachedAtMs) {
     }
 
@@ -385,6 +394,12 @@ public final class VideoPlayer {
         String originalUrl = UrlResolver.stripFragment(url);
         url = originalUrl;
 
+        // Reset streaming retry state for this playback attempt
+        streamingAttempted = false;
+        streamingOriginalUrl = null;
+        streamingProbeResult = null;
+        streamingCtLower = null;
+
         dbg("playOnce: originalUrl=" + originalUrl + " blocks=" + blocksW + "x" + blocksH + " seekMs=" + seekMs);
 
         boolean resolvedPlatformLive = false;
@@ -473,10 +488,10 @@ public final class VideoPlayer {
 
         boolean forceMp4Demuxer = false;
 
-        int videoW;
-        int videoH;
-        double fps;
-        long durationMs;
+        int videoW = 0;
+        int videoH = 0;
+        double fps = 0;
+        long durationMs = 0;
 
         String metaCacheKey = buildMetaCacheKey(originalUrl, preferredYoutubeHeight);
         CachedMeta cached = skipPlatformCaching ? null : META_CACHE.get(metaCacheKey);
@@ -575,7 +590,6 @@ public final class VideoPlayer {
                             }
                         }
 
-                        boolean forceCache = false;
                         String ctLower = null;
                         if (pr.contentType != null) {
                             ctLower = pr.contentType.toLowerCase(Locale.ROOT);
@@ -584,59 +598,29 @@ public final class VideoPlayer {
                             }
                         }
 
-                        if (pr.isHttp) {
-                            if (UrlResolver.isDropboxDownloadUrl(url)) {
-                                forceCache = true;
-                            }
-                            if (!pr.supportsRange) {
-                                forceCache = true;
-                            }
-                            if (ctLower != null && ctLower.startsWith("text/html")) {
-                                forceCache = true;
-                            } else if (ctLower != null && !(ctLower.startsWith("video/") || ctLower.contains("video/mp4"))) {
-                                if (!ctLower.startsWith("text/")) {
-                                    forceCache = true;
-                                }
-                            }
-                            if (pr.contentDisposition != null && !pr.contentDisposition.isBlank()) {
-                                forceCache = true;
-                            }
-                            // Direct video URLs (.mp4 / .webm / .mkv / .mov /
-                            // .m4v / .ts hosted as static assets, or anything
-                            // the server explicitly labels {@code video/*})
-                            // play back better from a local file than streamed
-                            // over HTTP: FFmpeg has to keep the connection
-                            // alive for the entire video, every network blip
-                            // becomes a visible stall, seeking re-buffers
-                            // from the wire, and on long files (a 2 hour mp4
-                            // can easily be 5+ GB) the upstream eventually
-                            // closes the socket. Cache to disk first so
-                            // playback is local-file-fast and seekable.
-                            //
-                            // We default to caching for ANY direct video
-                            // link, ignoring Content-Length: a lot of CDNs
-                            // (e.g. cinemap.cc nginx) reply with the slice
-                            // size on a Range request and never include
-                            // {@code Content-Range} on the first byte, so
-                            // a size-gated check would silently fall back
-                            // to streaming a 5 GB file. The disk cache is
-                            // already capped (collins-cache LRU eviction),
-                            // so the worst case is we briefly cache a
-                            // 5 MB clip we could have streamed.
-                            if (!forceCache
-                                    && (UrlResolver.looksLikeDirectVideoUrl(url)
-                                        || (ctLower != null && ctLower.startsWith("video/")))) {
-                                String sizeNote = pr.contentLength > 0
-                                        ? "(" + pr.contentLength + " bytes)"
-                                        : "(size unknown)";
-                                dbg("playOnce: direct video URL " + sizeNote + ", forcing cache to disk");
-                                forceCache = true;
-                            }
-                        }
+                        boolean preferStreaming = CollinsClientConfig.get().preferStreaming;
+                        StreamPolicy.Decision streamDecision = StreamPolicy.evaluate(pr, url, preferStreaming);
+                        boolean forceCache = !streamDecision.stream();
 
-                        dbg("playOnce: forceCache=" + forceCache + " forceMp4Demuxer=" + forceMp4Demuxer + " url=" + url);
+                        dbg("playOnce: streamDecision=" + streamDecision.reason()
+                                + " forceCache=" + forceCache
+                                + " forceMp4Demuxer=" + forceMp4Demuxer
+                                + " url=" + url);
 
-                        if (forceCache) {
+                        if (streamDecision.stream()) {
+                            // Direct HTTP streaming: skip disk cache, let FFmpeg
+                            // open the URL over the network. The meta probe and
+                            // decode loop will both read from the HTTP source.
+                            // If the meta probe fails, we fall back to disk cache
+                            // (see the catch block below).
+                            dbg("playOnce: streaming directly over HTTP, skipping disk cache");
+                            // Mark that we attempted streaming so the catch
+                            // block can retry with cache on failure.
+                            streamingAttempted = true;
+                            streamingOriginalUrl = originalUrl;
+                            streamingProbeResult = pr;
+                            streamingCtLower = ctLower;
+                        } else if (forceCache) {
                             sink.onDownloadStart("collins.video.downloading");
 
                             Path cachedFile = VideoCache.ensureCachedToDisk(originalUrl, url, pr, sink, mySessionId, this);
@@ -742,8 +726,70 @@ public final class VideoPlayer {
             } catch (Exception e) {
                 this.activeGrabber = null;
                 dbg("playOnce: FFmpeg meta failed url=" + url + " err=" + e);
-                // Если это локальный файл из кэша вЂ” удаляем его, он повреждён
-                if (!url.startsWith("http://") && !url.startsWith("https://")) {
+
+                // Streaming fallback: if we attempted direct HTTP streaming
+                // and FFmpeg couldn't open the URL (network timeout, 403,
+                // TLS handshake failure, etc.), retry once through the
+                // disk-cache path. This gives us the resilience of caching
+                // while still avoiding the download wait for the common case.
+                boolean urlIsHttp = url.startsWith("http://") || url.startsWith("https://");
+                if (streamingAttempted && urlIsHttp) {
+                    dbg("playOnce: streaming failed, falling back to disk cache");
+                    streamingAttempted = false; // prevent re-entry
+
+                    sink.onDownloadStart("collins.video.downloading");
+                    Path cachedFile = VideoCache.ensureCachedToDisk(
+                            streamingOriginalUrl, url, streamingProbeResult, sink, mySessionId, this);
+                    if (sessionId != mySessionId || !running) {
+                        dbg("playOnce: session changed during streaming fallback, aborting");
+                        return false;
+                    }
+                    if (cachedFile != null) {
+                        sink.onDownloadComplete();
+                        url = toFFmpegPath(cachedFile.toString());
+                        dbg("playOnce: streaming fallback cached path=" + url);
+                        try {
+                            long fileSize = Files.size(cachedFile);
+                            sink.onCachedFileUsed(cachedFile.toString(), fileSize);
+                        } catch (Exception ignored) {}
+                        if (streamingCtLower != null && streamingCtLower.contains("video/mp4")) {
+                            forceMp4Demuxer = true;
+                        }
+
+                        // Retry meta probe with the local cached file
+                        try (FFmpegFrameGrabber meta2 = new FFmpegFrameGrabber(url)) {
+                            if (forceMp4Demuxer) {
+                                try { meta2.setFormat("mp4"); } catch (Exception ignored) {}
+                            }
+                            FFmpegOptions.applyNetOptions(meta2, url, resolvedPlatformLive);
+                            FFmpegOptions.applyHwAccel(meta2);
+                            this.activeGrabber = meta2;
+                            meta2.start();
+                            videoW = meta2.getImageWidth();
+                            videoH = meta2.getImageHeight();
+                            fps = meta2.getVideoFrameRate();
+                            long lenUs = meta2.getLengthInTime();
+                            durationMs = lenUs > 0 ? (lenUs / 1000L) : 0L;
+                            meta2.stop();
+                            this.activeGrabber = null;
+                        } catch (Exception e2) {
+                            this.activeGrabber = null;
+                            dbg("playOnce: fallback meta also failed url=" + url + " err=" + e2);
+                            try {
+                                Path badFile = Path.of(url);
+                                if (Files.exists(badFile)) {
+                                    Files.deleteIfExists(badFile);
+                                    String hash = VideoCache.sha256Hex(originalUrl.trim());
+                                    VideoCache.DISK_CACHE_LAST_FAIL_MS.remove(hash);
+                                }
+                            } catch (Exception ignored) {}
+                            return false;
+                        }
+                    } else {
+                        dbg("playOnce: streaming fallback cache also failed");
+                        return false;
+                    }
+                } else if (!urlIsHttp) {
                     try {
                         Path badFile = Path.of(url);
                         if (Files.exists(badFile)) {
@@ -756,8 +802,10 @@ public final class VideoPlayer {
                     } catch (Exception deleteErr) {
                         dbg("playOnce: failed to delete corrupted cache: " + deleteErr.getMessage());
                     }
+                } else {
+                    // HTTP URL but streaming was not attempted (cache path failed)
+                    return false;
                 }
-                return false;
             }
 
             long max = 12L * 60L * 60L * 1000L;

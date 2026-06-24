@@ -21,6 +21,7 @@ public final class CollinsClientConfig {
     public boolean hardwareDecoding = true;
     public String hwAccelBackend = HwAccelBackend.detectDefault().name();
     public boolean gpuYuvConversion = true;
+    public boolean preferStreaming = true;
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final String FILE_NAME = "collins.json";

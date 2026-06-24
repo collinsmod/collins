@@ -70,9 +70,16 @@ public final class FFmpegOptions {
                 g.setOption("allowed_extensions", "ALL");
                 g.setOption("max_reload", "1000");
             } else if (isHttp) {
-                // Remote VOD (rare now that YouTube is pre-cached) can afford moderate probing.
+                // Remote VOD via direct HTTP streaming. The server must
+                // support Range requests (checked by StreamPolicy). FFmpeg
+                // uses HTTP Range for seeking, so we enable seekable HTTP
+                // and keep a generous input buffer to absorb network jitter.
                 g.setOption("probesize", "512000");
                 g.setOption("analyzeduration", "500000");
+                // Larger input buffer for streamed VOD: 16MB absorbs
+                // ~15-30s of 720p H.264, enough to ride out most CDN
+                // jitter without a visible stall.
+                g.setOption("buffer_size", "16777216");
             } else {
                 // Local cached files: keep probing minimal - FFmpeg reads headers directly.
                 g.setOption("probesize", "256000");
