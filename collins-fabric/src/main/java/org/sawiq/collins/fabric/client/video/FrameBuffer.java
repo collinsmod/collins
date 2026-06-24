@@ -5,6 +5,7 @@ import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.util.Identifier;
 import org.lwjgl.system.MemoryUtil;
+import org.sawiq.collins.fabric.mixin.AbstractTextureAccessor;
 import org.sawiq.collins.fabric.mixin.NativeImageAccessor;
 
 import java.nio.IntBuffer;
@@ -53,6 +54,9 @@ public final class FrameBuffer {
     private IntBuffer nativeDst = null;
     private final String screenName;
 
+    // Async PBO uploader (render thread only)
+    private AsyncTextureUploader pboUploader;
+
     FrameBuffer(String screenName) {
         this.screenName = screenName;
     }
@@ -70,6 +74,10 @@ public final class FrameBuffer {
                 texture.close();
             } catch (Exception ignored) {}
             texture = null;
+        }
+        if (pboUploader != null) {
+            pboUploader.cleanup();
+            pboUploader = null;
         }
     }
 
@@ -257,16 +265,25 @@ public final class FrameBuffer {
             return -1;
         }
 
-        IntBuffer dst = nativeDst;
-        if (dst == null) {
-            freeBuffers.offer(abgr);
-            return -1;
+        // Async PBO upload: avoids GPU pipeline stall from synchronous glTexSubImage2D
+        int glId = ((AbstractTextureAccessor) (Object) texture).collins$getGlId();
+        if (glId <= 0) {
+            // Fallback: synchronous upload via NativeImage
+            IntBuffer dst = nativeDst;
+            if (dst == null) {
+                freeBuffers.offer(abgr);
+                return -1;
+            }
+            int pixels = texW * texH;
+            dst.position(0);
+            dst.put(abgr, 0, pixels);
+            texture.upload();
+        } else {
+            if (pboUploader == null) {
+                pboUploader = new AsyncTextureUploader();
+            }
+            pboUploader.uploadRgba(glId, abgr, w, h);
         }
-        int pixels = texW * texH;
-
-        dst.position(0);
-        dst.put(abgr, 0, pixels);
-        texture.upload();
 
         freeBuffers.offer(abgr);
 

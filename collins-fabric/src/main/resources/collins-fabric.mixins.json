@@ -4,6 +4,7 @@
   "package": "org.sawiq.collins.fabric.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "AbstractTextureAccessor",
     "NativeImageAccessor"
   ],
   "client": [
