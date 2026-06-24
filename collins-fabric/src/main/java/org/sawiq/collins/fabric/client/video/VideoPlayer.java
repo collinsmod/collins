@@ -9,6 +9,7 @@ import org.sawiq.collins.fabric.client.config.CollinsClientConfig;
 
 import javax.sound.sampled.LineUnavailableException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.CookieHandler;
 import java.net.CookieManager;
 import java.nio.ByteBuffer;
@@ -185,6 +186,13 @@ public final class VideoPlayer {
     private String streamingOriginalUrl = null;
     private UrlResolver.ProbeResult streamingProbeResult = null;
     private String streamingCtLower = null;
+
+    // ── Progressive download state ───────────────────────────────────────
+    // When StreamPolicy selects PROGRESSIVE mode, this stream tees HTTP
+    // bytes to a cache file while piping them to FFmpeg. The stream stays
+    // alive across both the meta probe and the decode loop — it is closed
+    // only when playback ends or the grabber is stopped.
+    private ProgressiveDownloadStream progressiveStream = null;
 
     private record CachedMeta(String resolvedUrl, boolean forceMp4Demuxer, int videoW, int videoH, double fps, long durationMs, long cachedAtMs) {
     }
@@ -400,6 +408,12 @@ public final class VideoPlayer {
         streamingProbeResult = null;
         streamingCtLower = null;
 
+        // Close any leftover progressive stream from a previous session
+        if (progressiveStream != null) {
+            try { progressiveStream.abandonDownload(); } catch (Exception ignored) {}
+            progressiveStream = null;
+        }
+
         dbg("playOnce: originalUrl=" + originalUrl + " blocks=" + blocksW + "x" + blocksH + " seekMs=" + seekMs);
 
         boolean resolvedPlatformLive = false;
@@ -600,27 +614,81 @@ public final class VideoPlayer {
 
                         boolean preferStreaming = CollinsClientConfig.get().preferStreaming;
                         StreamPolicy.Decision streamDecision = StreamPolicy.evaluate(pr, url, preferStreaming);
-                        boolean forceCache = !streamDecision.stream();
 
                         dbg("playOnce: streamDecision=" + streamDecision.reason()
-                                + " forceCache=" + forceCache
+                                + " mode=" + streamDecision.mode()
                                 + " forceMp4Demuxer=" + forceMp4Demuxer
                                 + " url=" + url);
 
-                        if (streamDecision.stream()) {
+                        if (streamDecision.mode() == StreamPolicy.Mode.STREAM) {
                             // Direct HTTP streaming: skip disk cache, let FFmpeg
                             // open the URL over the network. The meta probe and
                             // decode loop will both read from the HTTP source.
                             // If the meta probe fails, we fall back to disk cache
                             // (see the catch block below).
                             dbg("playOnce: streaming directly over HTTP, skipping disk cache");
-                            // Mark that we attempted streaming so the catch
-                            // block can retry with cache on failure.
                             streamingAttempted = true;
                             streamingOriginalUrl = originalUrl;
                             streamingProbeResult = pr;
                             streamingCtLower = ctLower;
-                        } else if (forceCache) {
+                        } else if (streamDecision.mode() == StreamPolicy.Mode.PROGRESSIVE) {
+                            // Progressive download: server doesn't support Range,
+                            // so we can't let FFmpeg seek. Instead, open an HTTP
+                            // connection ourselves, tee the bytes to a cache file
+                            // while piping them to FFmpeg via InputStream.
+                            // Playback starts immediately; the file becomes a
+                            // complete cache entry once the download finishes.
+                            dbg("playOnce: progressive download (tee to disk + pipe to FFmpeg)");
+                            streamingAttempted = true;
+                            streamingOriginalUrl = originalUrl;
+                            streamingProbeResult = pr;
+                            streamingCtLower = ctLower;
+
+                            try {
+                                String hash = VideoCache.sha256Hex(originalUrl.trim());
+                                Path cacheDir = VideoCache.getCacheDir();
+                                Path progressiveFile = cacheDir.resolve(hash + ".bin");
+                                java.net.HttpURLConnection httpConn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                                httpConn.setRequestProperty("User-Agent", "Collins/1.0");
+                                httpConn.setConnectTimeout(15000);
+                                httpConn.setReadTimeout(30000);
+                                httpConn.connect();
+                                int respCode = httpConn.getResponseCode();
+                                if (respCode < 200 || respCode >= 300) {
+                                    httpConn.disconnect();
+                                    throw new Exception("HTTP " + respCode + " for progressive download");
+                                }
+                                InputStream httpIn = httpConn.getInputStream();
+                                OutputStream fileOut = Files.newOutputStream(progressiveFile);
+                                progressiveStream = new ProgressiveDownloadStream(httpIn, fileOut, progressiveFile);
+                                dbg("playOnce: progressive stream opened, tee file=" + progressiveFile);
+                            } catch (Exception progErr) {
+                                dbg("playOnce: progressive download setup failed: " + progErr.getMessage() + ", falling back to cache");
+                                if (progressiveStream != null) {
+                                    try { progressiveStream.abandonDownload(); } catch (Exception ignored) {}
+                                    progressiveStream = null;
+                                }
+                                streamingAttempted = false;
+                                // Fall through to cache path below
+                                sink.onDownloadStart("collins.video.downloading");
+                                Path cachedFile = VideoCache.ensureCachedToDisk(originalUrl, url, pr, sink, mySessionId, this);
+                                if (sessionId != mySessionId || !running) {
+                                    dbg("playOnce: session changed during progressive fallback download, aborting");
+                                    return false;
+                                }
+                                if (cachedFile != null) {
+                                    sink.onDownloadComplete();
+                                    url = toFFmpegPath(cachedFile.toString());
+                                    dbg("playOnce: progressive fallback cached path=" + url);
+                                    try {
+                                        long fileSize = Files.size(cachedFile);
+                                        sink.onCachedFileUsed(cachedFile.toString(), fileSize);
+                                    } catch (Exception ignored) {}
+                                } else {
+                                    return false;
+                                }
+                            }
+                        } else {
                             sink.onDownloadStart("collins.video.downloading");
 
                             Path cachedFile = VideoCache.ensureCachedToDisk(originalUrl, url, pr, sink, mySessionId, this);
@@ -701,6 +769,13 @@ public final class VideoPlayer {
                 }
             }
 
+            if (progressiveStream != null) {
+                // Progressive mode: the stream can only be read once, so we
+                // skip the separate meta probe. Metadata (dimensions, fps,
+                // duration) will be extracted from the decode grabber after
+                // start() in the decode section below.
+                dbg("playOnce: skipping meta probe for progressive download");
+            } else
             try (FFmpegFrameGrabber meta = new FFmpegFrameGrabber(url)) {
                 if (forceMp4Demuxer) {
                     try {
@@ -820,24 +895,44 @@ public final class VideoPlayer {
             }
         }
 
-        if (videoW <= 0 || videoH <= 0) {
+        boolean isProgressive = progressiveStream != null;
+
+        if (!isProgressive && (videoW <= 0 || videoH <= 0)) {
             return false;
         }
 
-        // 2) target размер
-        VideoSizeUtil.Size target = VideoSizeUtil.pick(blocksW, blocksH, videoW, videoH);
+        // 2) target размер — for progressive, we don't know dimensions yet.
+        // Use the probe's content-type hint or default to 1920x1080; the
+        // actual size will be read from the grabber after start().
+        VideoSizeUtil.Size target;
+        if (isProgressive) {
+            // Placeholder — will be recalculated after grabber.start()
+            target = VideoSizeUtil.pick(blocksW, blocksH, 1920, 1080);
+        } else {
+            target = VideoSizeUtil.pick(blocksW, blocksH, videoW, videoH);
+        }
 
         // 3) декод
-        try (FFmpegFrameGrabber grabber = new FFmpegFrameGrabber(url)) {
+        // For progressive download, feed the tee stream to FFmpeg.
+        // For all other modes, use the URL or file path.
+        FFmpegFrameGrabber grabber;
+        if (isProgressive) {
+            grabber = new FFmpegFrameGrabber((InputStream) progressiveStream);
+        } else {
+            grabber = new FFmpegFrameGrabber(url);
+        }
+        try (FFmpegFrameGrabber g = grabber) {
             if (forceMp4Demuxer) {
                 try {
-                    grabber.setFormat("mp4");
+                    g.setFormat("mp4");
                 } catch (Exception ignored) {
                 }
             }
-            FFmpegOptions.applyNetOptions(grabber, url, resolvedPlatformLive);
-            grabber.setImageWidth(target.w());
-            grabber.setImageHeight(target.h());
+            if (!isProgressive) {
+                FFmpegOptions.applyNetOptions(g, url, resolvedPlatformLive);
+            }
+            g.setImageWidth(target.w());
+            g.setImageHeight(target.h());
 
             // GPU YUV path: decode as I420 (YUV 4:2:0) and let the shader do
             // YUV→RGB on the GPU. CPU just copies three byte planes — no
@@ -848,39 +943,63 @@ public final class VideoPlayer {
             // so no per-pixel conversion is needed either.
             boolean useGpuYuv = CollinsClientConfig.get().gpuYuvConversion;
             int pixelFormat = useGpuYuv ? avutil.AV_PIX_FMT_YUV420P : avutil.AV_PIX_FMT_RGBA;
-            grabber.setPixelFormat(pixelFormat);
+            g.setPixelFormat(pixelFormat);
 
             HwAccelBackend backend = CollinsClientConfig.get().resolvedHwAccelBackend();
             try {
-                FFmpegOptions.applyHwAccel(grabber, backend);
-                grabber.start();
+                FFmpegOptions.applyHwAccel(g, backend);
+                g.start();
             } catch (Exception hwFail) {
                 if (backend.isHardware()) {
                     dbg("playOnce: hwaccel " + backend + " failed (" + hwFail.getMessage()
                         + "), retrying with software decoder");
-                    try { grabber.stop(); } catch (Exception ignored) {}
-                    FFmpegOptions.applyHwAccel(grabber, HwAccelBackend.NONE);
-                    grabber.start();
+                    try { g.stop(); } catch (Exception ignored) {}
+                    FFmpegOptions.applyHwAccel(g, HwAccelBackend.NONE);
+                    g.start();
                 } else {
                     throw hwFail;
                 }
             }
-            this.activeGrabber = grabber;
+            this.activeGrabber = g;
+
+            // Progressive mode: extract metadata now, since we skipped the
+            // separate meta probe. Also recalculate target size if the actual
+            // dimensions differ from our 1920x1080 placeholder.
+            if (isProgressive) {
+                videoW = g.getImageWidth();
+                videoH = g.getImageHeight();
+                fps = g.getVideoFrameRate();
+                long lenUs = g.getLengthInTime();
+                durationMs = lenUs > 0 ? (lenUs / 1000L) : 0L;
+                if (durationMs < 0 || durationMs > 12L * 60L * 60L * 1000L) durationMs = 0L;
+                if (fps <= 0) fps = 30.0;
+                dbg("playOnce: progressive meta extracted w=" + videoW + " h=" + videoH
+                    + " fps=" + fps + " dur=" + durationMs);
+                if (videoW <= 0 || videoH <= 0) {
+                    dbg("playOnce: progressive meta invalid, aborting");
+                    return false;
+                }
+                target = VideoSizeUtil.pick(blocksW, blocksH, videoW, videoH);
+            }
+
             dbg("playOnce: FFmpeg started url=" + url + " target=" + target.w() + "x" + target.h()
-                + " forceMp4=" + forceMp4Demuxer + " hwaccel=" + backend);
+                + " forceMp4=" + forceMp4Demuxer + " hwaccel=" + backend + " progressive=" + isProgressive);
 
             long openLagMs = (requestEpochMs > 0) ? Math.max(0L, System.currentTimeMillis() - requestEpochMs) : 0L;
             long effectiveSeekMs = resolvedPlatformLive ? 0L : (seekMs + openLagMs);
 
-            if (effectiveSeekMs > 0) {
+            // Skip seeking for progressive downloads — pipe streams are not
+            // seekable. The seek will take effect once the download completes
+            // and a subsequent playback uses the cached file.
+            if (!isProgressive && effectiveSeekMs > 0) {
                 long seekTargetUs = effectiveSeekMs * 1000L;
                 try {
-                    grabber.setTimestamp(seekTargetUs);
+                    g.setTimestamp(seekTargetUs);
                 } catch (Exception e) {
                 }
 
                 try {
-                    long nowUs = grabber.getTimestamp();
+                    long nowUs = g.getTimestamp();
                     if (nowUs >= 0 && nowUs + 50_000L < seekTargetUs) {
                         int skipped = 0;
 
@@ -894,14 +1013,13 @@ public final class VideoPlayer {
 
                         while (running && sessionId == mySessionId && skipped < maxSkipped) {
                             if (System.nanoTime() - startSkipNs > maxSkipNs) break;
-                            Frame f = grabber.grab();
+                            Frame f = g.grab();
                             if (f == null) break;
 
                             long ts = f.timestamp;
-                            if (ts <= 0) ts = grabber.getTimestamp();
+                            if (ts <= 0) ts = g.getTimestamp();
 
                             if (ts >= seekTargetUs - 50_000L) {
-                                // дальше пойдет обычный decode loop
                                 break;
                             }
 
@@ -912,11 +1030,11 @@ public final class VideoPlayer {
                 }
             }
 
-            int sampleRate = grabber.getSampleRate() > 0 ? grabber.getSampleRate() : 48000;
-            int channels = grabber.getAudioChannels() > 0 ? grabber.getAudioChannels() : 2;
+            int sampleRate = g.getSampleRate() > 0 ? g.getSampleRate() : 48000;
+            int channels = g.getAudioChannels() > 0 ? g.getAudioChannels() : 2;
             channels = Math.min(2, channels);
             if (fps <= 0) {
-                fps = grabber.getVideoFrameRate();
+                fps = g.getVideoFrameRate();
                 if (fps <= 0) fps = 30.0;
             }
 
@@ -947,7 +1065,7 @@ public final class VideoPlayer {
 
                 while (running && sessionId == mySessionId) {
                     long grabStart = System.nanoTime();
-                    Frame frame = grabber.grab();
+                    Frame frame = g.grab();
                     long grabEnd = System.nanoTime();
                     if (frame == null) {
                         ended = true;
@@ -955,7 +1073,7 @@ public final class VideoPlayer {
                     }
 
                     long tsUsForPace = frame.timestamp;
-                    if (tsUsForPace <= 0) tsUsForPace = grabber.getTimestamp();
+                    if (tsUsForPace <= 0) tsUsForPace = g.getTimestamp();
 
                     if (tsUsForPace > 0 && baseStreamTsUs == Long.MIN_VALUE) {
                         baseStreamTsUs = tsUsForPace;
@@ -1151,18 +1269,66 @@ public final class VideoPlayer {
                 currentAudio = null;
                 this.activeGrabber = null;
                 try {
-                    grabber.stop();
+                    g.stop();
                 } catch (Exception ignored) {
                 }
-                // grabber.close() is implicitly called by the
+                // g.close() is implicitly called by the
                 // try-with-resources around the FFmpegFrameGrabber
                 // declaration above; do NOT call it manually here, that
                 // would close the native context twice.
+
+                // Close progressive stream if active — this flushes the
+                // tee file and closes the HTTP connection.
+                if (progressiveStream != null) {
+                    try { progressiveStream.close(); } catch (Exception ignored) {}
+                    progressiveStream = null;
+                }
             }
 
         } catch (Exception e) {
             dbg("playOnce: FFmpeg decode failed url=" + url + " err=" + e);
             this.activeGrabber = null;
+
+            // Progressive fallback: if the progressive stream failed to decode
+            // (corrupt data, moov atom at end of MP4, etc.), abandon it and
+            // retry through the disk-cache path. The partial tee file may
+            // already be on disk, but it's likely incomplete.
+            if (isProgressive && streamingAttempted) {
+                dbg("playOnce: progressive decode failed, falling back to disk cache");
+                if (progressiveStream != null) {
+                    try { progressiveStream.abandonDownload(); } catch (Exception ignored) {}
+                    progressiveStream = null;
+                }
+                streamingAttempted = false;
+
+                // Delete the partial tee file
+                try {
+                    String hash = VideoCache.sha256Hex(originalUrl.trim());
+                    Path cacheDir = VideoCache.getCacheDir();
+                    Path partialFile = cacheDir.resolve(hash + ".bin");
+                    Files.deleteIfExists(partialFile);
+                    VideoCache.DISK_CACHE_LAST_FAIL_MS.remove(hash);
+                } catch (Exception ignored) {}
+
+                sink.onDownloadStart("collins.video.downloading");
+                Path cachedFile = VideoCache.ensureCachedToDisk(
+                        streamingOriginalUrl, url, streamingProbeResult, sink, mySessionId, this);
+                if (sessionId != mySessionId || !running) {
+                    return false;
+                }
+                if (cachedFile != null) {
+                    sink.onDownloadComplete();
+                    String cachedUrl = toFFmpegPath(cachedFile.toString());
+                    dbg("playOnce: progressive fallback cached path=" + cachedUrl);
+                    try {
+                        long fileSize = Files.size(cachedFile);
+                        sink.onCachedFileUsed(cachedFile.toString(), fileSize);
+                    } catch (Exception ignored) {}
+                    // Don't retry playback here — let the caller re-invoke
+                    // playOnce with the cached file. Returning false signals
+                    // failure, and the caller will retry.
+                }
+            }
             return false;
         }
 
