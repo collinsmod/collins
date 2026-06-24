@@ -110,6 +110,14 @@ public final class VideoScreen implements VideoPlayer.FrameSink {
 
     public Identifier textureId() { return frameBuffer.textureId(); }
 
+    public boolean isYuvMode() { return frameBuffer.isYuvMode(); }
+
+    public boolean hasYuvTextures() { return frameBuffer.hasYuvTextures(); }
+
+    public int yTexId() { return frameBuffer.yTexId(); }
+    public int uTexId() { return frameBuffer.uTexId(); }
+    public int vTexId() { return frameBuffer.vTexId(); }
+
     public void tickPlayback(Vec3d playerPos, int radiusBlocks, float globalVolume, long serverNowMs) {
         // 1) Apply pending stop / init from decoder thread
         if (frameBuffer.consumePendingStop()) {
@@ -394,6 +402,12 @@ public final class VideoScreen implements VideoPlayer.FrameSink {
     }
 
     @Override
+    public void onFrameYuv(byte[] y, byte[] u, byte[] v, int w, int h, long timestampUs) {
+        clock.onVideoFrame();
+        frameBuffer.onFrameYuv(y, u, v, w, h, timestampUs, CollinsClientConfig.get().renderVideo);
+    }
+
+    @Override
     public void onStop() {
         frameBuffer.onStop();
     }
@@ -420,6 +434,16 @@ public final class VideoScreen implements VideoPlayer.FrameSink {
     @Override
     public void returnBuffer(int[] buf) {
         frameBuffer.returnBuffer(buf);
+    }
+
+    @Override
+    public byte[][] borrowYuvBuffers() {
+        return frameBuffer.borrowYuvBuffers();
+    }
+
+    @Override
+    public void returnYuvBuffers(byte[][] yuv) {
+        frameBuffer.returnYuvBuffers(yuv);
     }
 
     @Override

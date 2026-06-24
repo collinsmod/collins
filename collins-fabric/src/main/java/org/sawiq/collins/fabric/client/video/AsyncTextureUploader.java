@@ -10,6 +10,8 @@ import org.lwjgl.system.MemoryUtil;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 
+import java.nio.ByteOrder;
+
 /**
  * Async, low-stall texture uploader based on a ring buffer of Pixel Buffer Objects.
  *
@@ -143,6 +145,61 @@ public final class AsyncTextureUploader {
             GL30.glUnmapBuffer(GL21.GL_PIXEL_UNPACK_BUFFER);
         } else {
             GL15.glBufferSubData(GL21.GL_PIXEL_UNPACK_BUFFER, 0L, src);
+        }
+
+        GlStateManager._bindTexture(texId);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, 1);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_ROW_LENGTH, 0);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
+
+        GlStateManager._texSubImage2D(
+                GL11.GL_TEXTURE_2D, 0, 0, 0, w, h,
+                GL11.GL_RED, GL11.GL_UNSIGNED_BYTE, 0L
+        );
+
+        GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, 4);
+        GlStateManager._glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
+    }
+
+    /**
+     * Overload that accepts a heap byte array — wraps it into a direct ByteBuffer
+     * for the PBO copy. Used for YUV plane uploads from the decoder.
+     */
+    public void uploadR8Plane(int texId, byte[] src, int w, int h) {
+        if (!initialized) initGl();
+
+        int size = w * h;
+        if (size <= 0 || src.length < size) return;
+
+        int slot = ringIndex;
+        int pbo = pboIds[ringIndex];
+        ringIndex = (ringIndex + 1) % PBO_COUNT;
+
+        GlStateManager._glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, pbo);
+
+        if (size > pboCapacities[slot]) {
+            GL15.glBufferData(GL21.GL_PIXEL_UNPACK_BUFFER, (long) size, GL15.GL_STREAM_DRAW);
+            pboCapacities[slot] = size;
+        }
+
+        ByteBuffer mapped = GL30.glMapBufferRange(
+                GL21.GL_PIXEL_UNPACK_BUFFER,
+                0L,
+                (long) size,
+                GL30.GL_MAP_WRITE_BIT | GL30.GL_MAP_INVALIDATE_BUFFER_BIT | GL30.GL_MAP_UNSYNCHRONIZED_BIT
+        );
+
+        if (mapped != null) {
+            mapped.limit(size);
+            mapped.put(src, 0, size);
+            mapped.flip();
+            GL30.glUnmapBuffer(GL21.GL_PIXEL_UNPACK_BUFFER);
+        } else {
+            ByteBuffer view = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder());
+            view.put(src, 0, size);
+            view.flip();
+            GL15.glBufferSubData(GL21.GL_PIXEL_UNPACK_BUFFER, 0L, view);
         }
 
         GlStateManager._bindTexture(texId);

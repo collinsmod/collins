@@ -5,10 +5,12 @@ import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.util.Identifier;
 import org.lwjgl.system.MemoryUtil;
+import org.sawiq.collins.fabric.client.config.CollinsClientConfig;
 import org.sawiq.collins.fabric.mixin.AbstractTextureAccessor;
 import org.sawiq.collins.fabric.mixin.NativeImageAccessor;
 
 import java.nio.IntBuffer;
+import java.util.Arrays;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -33,12 +35,17 @@ public final class FrameBuffer {
 
     private record InitReq(int videoW, int videoH, int targetW, int targetH, double fps) {}
     private record FrameData(int[] abgr, int w, int h, long timestampUs) {}
+    private record YuvFrameData(byte[] y, byte[] u, byte[] v, int w, int h, long timestampUs) {}
 
     private final AtomicReference<InitReq> pendingInit = new AtomicReference<>(null);
     private final ConcurrentLinkedQueue<FrameData> frameQueue = new ConcurrentLinkedQueue<>();
+    private final ConcurrentLinkedQueue<YuvFrameData> yuvQueue = new ConcurrentLinkedQueue<>();
     private final AtomicInteger frameQueueSize = new AtomicInteger(0);
     private final AtomicBoolean pendingStop = new AtomicBoolean(false);
     private final ConcurrentLinkedQueue<int[]> freeBuffers = new ConcurrentLinkedQueue<>();
+
+    // YUV buffer pool: each element is [Y, U, V] byte arrays
+    private final ConcurrentLinkedQueue<byte[][]> freeYuvBuffers = new ConcurrentLinkedQueue<>();
 
     private volatile boolean buffering = true;
     private double videoFps = 30.0;
@@ -56,6 +63,12 @@ public final class FrameBuffer {
 
     // Async PBO uploader (render thread only)
     private AsyncTextureUploader pboUploader;
+
+    // YUV GPU path state
+    private YuvPlaneTextures yuvTextures;
+    private boolean yuvMode = false;
+    private int yuvVideoW = 0;
+    private int yuvVideoH = 0;
 
     FrameBuffer(String screenName) {
         this.screenName = screenName;
@@ -78,6 +91,10 @@ public final class FrameBuffer {
         if (pboUploader != null) {
             pboUploader.cleanup();
             pboUploader = null;
+        }
+        if (yuvTextures != null) {
+            yuvTextures.destroy();
+            yuvTextures = null;
         }
     }
 
@@ -102,6 +119,39 @@ public final class FrameBuffer {
 
         frameQueue.offer(new FrameData(abgr, w, h, timestampUs));
         frameQueueSize.incrementAndGet();
+    }
+
+    // ==================== YUV frame path (decoder thread) ====================
+
+    void onFrameYuv(byte[] y, byte[] u, byte[] v, int w, int h, long timestampUs, boolean renderVideo) {
+        if (y == null || u == null || v == null) return;
+
+        if (!renderVideo) {
+            returnYuvBuffersInternal(y, u, v);
+            return;
+        }
+
+        if (frameQueueSize.get() >= MAX_BUFFER_FRAMES) {
+            returnYuvBuffersInternal(y, u, v);
+            return;
+        }
+
+        yuvQueue.offer(new YuvFrameData(y, u, v, w, h, timestampUs));
+        frameQueueSize.incrementAndGet();
+    }
+
+    byte[][] borrowYuvBuffers() {
+        return freeYuvBuffers.poll();
+    }
+
+    void returnYuvBuffers(byte[][] yuv) {
+        if (yuv != null && yuv.length == 3) {
+            freeYuvBuffers.offer(yuv);
+        }
+    }
+
+    private void returnYuvBuffersInternal(byte[] y, byte[] u, byte[] v) {
+        freeYuvBuffers.offer(new byte[][]{y, u, v});
     }
 
     void onStop() {
@@ -184,6 +234,7 @@ public final class FrameBuffer {
         }
 
         frameQueue.clear();
+        yuvQueue.clear();
         frameQueueSize.set(0);
         buffering = true;
         playbackStartNs = 0;
@@ -191,9 +242,34 @@ public final class FrameBuffer {
         lastUploadLogNs = 0;
 
         freeBuffers.clear();
-        int pixels = texW * texH;
-        for (int i = 0; i < BUFFER_POOL_SIZE; i++) {
-            freeBuffers.offer(new int[pixels]);
+        freeYuvBuffers.clear();
+
+        // Determine YUV mode from config
+        yuvMode = CollinsClientConfig.get().gpuYuvConversion;
+
+        if (yuvMode) {
+            yuvVideoW = req.targetW();
+            yuvVideoH = req.targetH();
+            // Pre-allocate YUV buffer pool
+            int ySize = yuvVideoW * yuvVideoH;
+            int uvSize = ((yuvVideoW + 1) / 2) * ((yuvVideoH + 1) / 2);
+            for (int i = 0; i < BUFFER_POOL_SIZE; i++) {
+                freeYuvBuffers.offer(new byte[][]{
+                        new byte[ySize], new byte[uvSize], new byte[uvSize]
+                });
+            }
+            // We still need the RGBA texture for fallback / non-YUV rendering path
+            // But we DON'T need the large int[] pool — allocate a minimal one
+            int pixels = texW * texH;
+            for (int i = 0; i < 4; i++) { // small pool for fallback
+                freeBuffers.offer(new int[pixels]);
+            }
+        } else {
+            // RGBA mode: full int[] pool
+            int pixels = texW * texH;
+            for (int i = 0; i < BUFFER_POOL_SIZE; i++) {
+                freeBuffers.offer(new int[pixels]);
+            }
         }
 
         if (DEBUG) System.out.println("[Collins] initVideo " + texW + "x" + texH + " fps=" + videoFps + " pool=" + BUFFER_POOL_SIZE + " buffering...");
@@ -208,6 +284,9 @@ public final class FrameBuffer {
      * displayed.
      */
     long uploadPendingFrame(boolean liveStream) {
+        if (yuvMode) {
+            return uploadPendingYuvFrame(liveStream);
+        }
         if (texture == null) return -1;
 
         int queueSize = frameQueueSize.get();
@@ -296,10 +375,111 @@ public final class FrameBuffer {
         return frame.timestampUs();
     }
 
+    // ==================== YUV frame upload (render thread) ====================
+
+    /**
+     * Paces and uploads a YUV 4:2:0 frame from the YUV queue.
+     * Returns the timestamp of the displayed frame (us), or -1 if no frame was displayed.
+     */
+    private long uploadPendingYuvFrame(boolean liveStream) {
+        if (yuvVideoW <= 0 || yuvVideoH <= 0) return -1;
+
+        int queueSize = frameQueueSize.get();
+
+        if (buffering) {
+            long now = System.nanoTime();
+            if (now - lastUploadLogNs >= UPLOAD_LOG_INTERVAL_NS) {
+                lastUploadLogNs = now;
+                if (DEBUG) System.out.println("[Collins] yuv buffering... " + queueSize + "/" + requiredBufferFrames(liveStream) + " frames");
+            }
+            if (queueSize < requiredBufferFrames(liveStream)) {
+                return -1;
+            }
+            buffering = false;
+            if (playbackStartNs == 0) playbackStartNs = System.nanoTime();
+            framesShown = 0;
+            if (DEBUG) System.out.println("[Collins] yuv buffering done, queue=" + queueSize + " frames, fps=" + videoFps);
+        }
+
+        if (playbackStartNs == 0) playbackStartNs = System.nanoTime();
+
+        long now = System.nanoTime();
+        long elapsedUs = (now - playbackStartNs) / 1000L;
+
+        YuvFrameData frame = yuvQueue.peek();
+        if (frame == null) return -1;
+
+        YuvFrameData chosen = null;
+        while (true) {
+            YuvFrameData next = yuvQueue.peek();
+            if (next == null) break;
+            if (next.timestampUs() > elapsedUs) break;
+
+            chosen = yuvQueue.poll();
+            if (chosen == null) break;
+            frameQueueSize.decrementAndGet();
+
+            YuvFrameData peekAfter = yuvQueue.peek();
+            if (peekAfter != null && peekAfter.timestampUs() <= elapsedUs) {
+                returnYuvBuffersInternal(chosen.y(), chosen.u(), chosen.v());
+                chosen = null;
+            }
+        }
+
+        if (chosen == null) return -1;
+        frame = chosen;
+        framesShown++;
+
+        int w = frame.w();
+        int h = frame.h();
+
+        if (w != yuvVideoW || h != yuvVideoH) {
+            returnYuvBuffersInternal(frame.y(), frame.u(), frame.v());
+            return -1;
+        }
+
+        // Ensure YUV textures exist
+        if (yuvTextures == null) {
+            yuvTextures = new YuvPlaneTextures();
+        }
+        if (!yuvTextures.isInitialized()) {
+            yuvTextures.init(w, h);
+        }
+
+        // Ensure PBO uploader exists
+        if (pboUploader == null) {
+            pboUploader = new AsyncTextureUploader();
+        }
+
+        // Upload three planes via async PBO
+        yuvTextures.uploadFrame(pboUploader, frame.y(), frame.u(), frame.v());
+
+        returnYuvBuffersInternal(frame.y(), frame.u(), frame.v());
+
+        if (now - lastUploadLogNs >= UPLOAD_LOG_INTERVAL_NS) {
+            lastUploadLogNs = now;
+            long lagUs = elapsedUs - frame.timestampUs();
+            if (DEBUG) System.out.println("[Collins] yuv frame " + framesShown + " ts=" + (frame.timestampUs()/1000) + "ms lag=" + (lagUs/1000) + "ms queue=" + queueSize);
+        }
+
+        return frame.timestampUs();
+    }
+
+    // ==================== YUV accessors (renderer) ====================
+
+    boolean isYuvMode() { return yuvMode; }
+
+    boolean hasYuvTextures() { return yuvTextures != null && yuvTextures.isInitialized(); }
+
+    int yTexId() { return yuvTextures != null ? yuvTextures.yTexId() : 0; }
+    int uTexId() { return yuvTextures != null ? yuvTextures.uTexId() : 0; }
+    int vTexId() { return yuvTextures != null ? yuvTextures.vTexId() : 0; }
+
     // ==================== Reset / state ====================
 
     void reset() {
         frameQueue.clear();
+        yuvQueue.clear();
         frameQueueSize.set(0);
         buffering = true;
         playbackStartNs = 0;

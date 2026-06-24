@@ -93,6 +93,10 @@ public final class VideoPlayer {
 
         void onFrame(int[] argb, int w, int h, long timestampUs);
 
+        /** I420 YUV frame callback — used when GPU-side YUV-to-RGB conversion is enabled. */
+        default void onFrameYuv(byte[] y, byte[] u, byte[] v, int w, int h, long timestampUs) {
+        }
+
         void onStop();
 
         default void onPlaybackClockStart(long wallStartNs) {
@@ -135,6 +139,17 @@ public final class VideoPlayer {
 
         /** Вернуть буфер в пул после использования */
         default void returnBuffer(int[] buf) {
+        }
+
+        // --- YUV buffer pool (I420) ---
+
+        /** Borrow a triple of byte buffers [Y, U, V] from the YUV pool, or null. */
+        default byte[][] borrowYuvBuffers() {
+            return null;
+        }
+
+        /** Return a triple of byte buffers [Y, U, V] to the YUV pool. */
+        default void returnYuvBuffers(byte[][] yuv) {
         }
 
         /** true когда буфер видео готов (можно начинать аудио) */
@@ -775,12 +790,18 @@ public final class VideoPlayer {
             FFmpegOptions.applyNetOptions(grabber, url, resolvedPlatformLive);
             grabber.setImageWidth(target.w());
             grabber.setImageHeight(target.h());
-            // RGBA выходит из swscale уже в порядке байт R,G,B,A. Прочитанный
-            // как little-endian int это даёт 0xAABBGGRR — ровно формат текстуры
-            // NativeImage (ABGR). Так попиксельная конверсия BGR->ABGR на CPU
-            // полностью убирается: swscale (нативный SIMD) делает её сам, а нам
-            // остаётся одно массовое копирование int-ов.
-            grabber.setPixelFormat(avutil.AV_PIX_FMT_RGBA);
+
+            // GPU YUV path: decode as I420 (YUV 4:2:0) and let the shader do
+            // YUV→RGB on the GPU. CPU just copies three byte planes — no
+            // per-pixel color conversion at all.
+            //
+            // CPU RGBA path: swscale outputs R,G,B,A which read as
+            // 0xAABBGGRR (little-endian int) == NativeImage ABGR format,
+            // so no per-pixel conversion is needed either.
+            boolean useGpuYuv = CollinsClientConfig.get().gpuYuvConversion;
+            int pixelFormat = useGpuYuv ? avutil.AV_PIX_FMT_YUV420P : avutil.AV_PIX_FMT_RGBA;
+            grabber.setPixelFormat(pixelFormat);
+
             HwAccelBackend backend = CollinsClientConfig.get().resolvedHwAccelBackend();
             try {
                 FFmpegOptions.applyHwAccel(grabber, backend);
@@ -928,11 +949,7 @@ public final class VideoPlayer {
 
                     long convertStart = System.nanoTime(); // ПОСЛЕ пейсинга
 
-                    int[] out = sink.borrowBuffer();
-                    if (out == null) {
-                        LockSupport.parkNanos(1_000_000L);
-                        continue;
-                    }
+                    long relativeTs = (baseStreamTsUs != Long.MIN_VALUE && tsUsForPace > 0) ? (tsUsForPace - baseStreamTsUs) : 0;
 
                     int w = target.w();
                     int h = target.h();
@@ -947,6 +964,89 @@ public final class VideoPlayer {
                     ByteBuffer bb = (ByteBuffer) frame.image[0];
                     if (bb == null) continue;
 
+                    if (useGpuYuv) {
+                        // --- I420 path: three separate byte planes ---
+                        // I420 layout in the buffer: Y plane (w×h), then U (w/2×h/2), then V (w/2×h/2)
+                        int ySize = w * h;
+                        int uvW = (w + 1) / 2;
+                        int uvH = (h + 1) / 2;
+                        int uvSize = uvW * uvH;
+                        int strideBytes = frame.imageStride;
+
+                        byte[][] yuvBufs = sink.borrowYuvBuffers();
+                        if (yuvBufs == null) {
+                            LockSupport.parkNanos(1_000_000L);
+                            continue;
+                        }
+                        byte[] yOut = yuvBufs[0];
+                        byte[] uOut = yuvBufs[1];
+                        byte[] vOut = yuvBufs[2];
+
+                        // Ensure borrowed buffers are large enough
+                        if (yOut.length < ySize || uOut.length < uvSize || vOut.length < uvSize) {
+                            yOut = new byte[ySize];
+                            uOut = new byte[uvSize];
+                            vOut = new byte[uvSize];
+                        }
+
+                        // Copy Y plane (may have stride padding)
+                        if (strideBytes <= 0 || strideBytes == w) {
+                            bb.position(0);
+                            bb.get(yOut, 0, ySize);
+                        } else {
+                            for (int row = 0; row < h; row++) {
+                                bb.position(row * strideBytes);
+                                bb.get(yOut, row * w, w);
+                            }
+                        }
+
+                        // Copy U plane (half res)
+                        int uvStride = strideBytes / 2;
+                        if (uvStride <= 0 || uvStride == uvW) {
+                            bb.position(ySize);
+                            bb.get(uOut, 0, uvSize);
+                        } else {
+                            for (int row = 0; row < uvH; row++) {
+                                bb.position(ySize + row * uvStride);
+                                bb.get(uOut, row * uvW, uvW);
+                            }
+                        }
+
+                        // Copy V plane (half res)
+                        int vOffset = ySize + uvSize;
+                        if (uvStride <= 0 || uvStride == uvW) {
+                            bb.position(vOffset);
+                            bb.get(vOut, 0, uvSize);
+                        } else {
+                            for (int row = 0; row < uvH; row++) {
+                                bb.position(vOffset + row * uvStride);
+                                bb.get(vOut, row * uvW, uvW);
+                            }
+                        }
+
+                        long convertEnd = System.nanoTime();
+                        long grabUs = (grabEnd - grabStart) / 1000L;
+                        long convertUs = (convertEnd - convertStart) / 1000L;
+                        if (grabUs > maxGrabUs) maxGrabUs = grabUs;
+                        if (convertUs > maxConvertUs) maxConvertUs = convertUs;
+                        if (convertEnd - lastDecodeLogNs >= DECODE_LOG_INTERVAL_NS) {
+                            lastDecodeLogNs = convertEnd;
+                            maxGrabUs = 0;
+                            maxConvertUs = 0;
+                        }
+
+                        sink.onFrameYuv(yOut, uOut, vOut, w, h, relativeTs);
+                        continue;
+                    }
+
+                    // --- RGBA path (original) ---
+
+                    int[] out = sink.borrowBuffer();
+                    if (out == null) {
+                        LockSupport.parkNanos(1_000_000L);
+                        continue;
+                    }
+
                     // RGBA: 4 байта на пиксель, читаем little-endian как int.
                     // Байты R,G,B,A -> int 0xAABBGGRR == формат текстуры (ABGR),
                     // поэтому никакой попиксельной конверсии не нужно — только
@@ -959,12 +1059,18 @@ public final class VideoPlayer {
                     ByteBuffer src = bb.duplicate().order(ByteOrder.LITTLE_ENDIAN);
 
                     if (strideBytes <= 0 || strideBytes == rowBytes) {
-                        if (avail < rowBytes * h) continue;
+                        if (avail < rowBytes * h) {
+                            sink.returnBuffer(out);
+                            continue;
+                        }
                         src.position(0);
                         IntBuffer ib = src.asIntBuffer();
                         ib.get(out, 0, pixels);
                     } else {
-                        if (avail < strideBytes * h) continue;
+                        if (avail < strideBytes * h) {
+                            sink.returnBuffer(out);
+                            continue;
+                        }
                         for (int y = 0; y < h; y++) {
                             src.position(y * strideBytes);
                             IntBuffer ib = src.asIntBuffer();
@@ -985,7 +1091,6 @@ public final class VideoPlayer {
                         maxConvertUs = 0;
                     }
 
-                    long relativeTs = (baseStreamTsUs != Long.MIN_VALUE && tsUsForPace > 0) ? (tsUsForPace - baseStreamTsUs) : 0;
                     sink.onFrame(out, target.w(), target.h(), relativeTs);
                 }
 
