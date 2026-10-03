@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "collins",
+  "version": "${version}",
+  "name": "Collins",
+  "description": "Video screens for Minecraft: stream YouTube, VK Video, RuTube, Twitch and direct links in-game, synchronized for everyone.",
+  "authors": ["sawiq_", "Zorsh", "EssciZ"],
+  "contact": {
+    "homepage": "https://modrinth.com/project/collins-fabric",
+    "sources": "https://github.com/imsawiq/collins"
+  },
+  "license": "GPL-3.0-only",
+  "icon": "assets/collins/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "client": ["org.sawiq.collins.fabric.CollinsFabricClient"],
+    "main": ["org.sawiq.collins.fabric.CollinsFabric"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "fabric-api": "*",
+    "minecraft": "${minecraftRange}",
+    "java": ">=${java}"
+  }
+}

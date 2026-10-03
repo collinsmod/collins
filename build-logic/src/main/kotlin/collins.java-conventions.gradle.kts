@@ -7,7 +7,9 @@ plugins {
 
 val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
 
-group = providers.gradleProperty("collins.group").get()
+// Projects share short names (`:client:core`, `:server:core`), so the parent path goes into the group to keep
+// module coordinates unique; otherwise Gradle treats them as one module.
+group = providers.gradleProperty("collins.group").get() + project.path.substringBeforeLast(':').replace(':', '.')
 version = providers.gradleProperty("collins.version").get()
 
 java {

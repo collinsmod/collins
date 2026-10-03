@@ -11,9 +11,19 @@ import java.util.Objects;
  * @param audio       separate audio input (YouTube adaptive formats), or null
  * @param startUs     position to start from
  * @param mono        mono output for positional world audio, stereo for fullscreen
+ * @param rgbaBox     when set, frames arrive as RGBA scaled to fit inside it; null for planar YUV
  */
 public record MediaDescriptor(Track video, Track audio, long startUs, HardwareDecode hardwareDecode, boolean mono,
-                              NetworkSettings network) {
+                              NetworkSettings network, Box rgbaBox) {
+
+    /** Largest picture size wanted, in pixels. */
+    public record Box(int maxWidth, int maxHeight) {
+        public Box {
+            if (maxWidth < 2 || maxHeight < 2) {
+                throw new IllegalArgumentException("Box too small: " + maxWidth + "x" + maxHeight);
+            }
+        }
+    }
 
     /**
      * One input URL plus request headers the CDN expects (Referer, Origin…).
@@ -55,7 +65,7 @@ public record MediaDescriptor(Track video, Track audio, long startUs, HardwareDe
     }
 
     public MediaDescriptor withStart(long newStartUs) {
-        return new MediaDescriptor(video, audio, newStartUs, hardwareDecode, mono, network);
+        return new MediaDescriptor(video, audio, newStartUs, hardwareDecode, mono, network, rgbaBox);
     }
 
     String toJson() {
@@ -75,6 +85,12 @@ public record MediaDescriptor(Track video, Track audio, long startUs, HardwareDe
         net.addProperty("allowPlainHttp", network.allowPlainHttp());
         net.addProperty("allowPrivate", network.allowPrivate());
         json.add("net", net);
+        if (rgbaBox != null) {
+            JsonObject rgba = new JsonObject();
+            rgba.addProperty("maxWidth", rgbaBox.maxWidth());
+            rgba.addProperty("maxHeight", rgbaBox.maxHeight());
+            json.add("rgba", rgba);
+        }
         return json.toString();
     }
 

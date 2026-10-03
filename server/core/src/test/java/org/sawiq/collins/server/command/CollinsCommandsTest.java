@@ -62,7 +62,7 @@ class CollinsCommandsTest {
                 return Optional.empty();
             }
         };
-        dispatcher.getRoot().addChild(new CollinsCommands<>(screens, new SelectionStore(), bridge).build("collins"));
+        dispatcher.getRoot().addChild(new CollinsCommands<>(() -> screens, new SelectionStore(), bridge).build("collins"));
     }
 
     private void run(String command) throws CommandSyntaxException {

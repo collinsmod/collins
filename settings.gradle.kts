@@ -1,5 +1,13 @@
 pluginManagement {
     includeBuild("build-logic")
+    val loomVersion = "1.18.2"
+    resolutionStrategy {
+        eachPlugin {
+            when (requested.id.id) {
+                "net.fabricmc.fabric-loom", "net.fabricmc.fabric-loom-remap" -> useVersion(loomVersion)
+            }
+        }
+    }
     repositories {
         gradlePluginPortal()
         mavenCentral()

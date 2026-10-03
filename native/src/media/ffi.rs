@@ -14,6 +14,7 @@ pub const CAV_SEEK_SIZE: c_int = 0x10000;
 
 pub const CAV_PIX_I420: c_int = 1;
 pub const CAV_PIX_NV12: c_int = 2;
+pub const CAV_PIX_RGBA: c_int = 3;
 
 #[repr(C)]
 pub struct CavIo {
@@ -116,6 +117,7 @@ unsafe extern "C" {
 
     pub fn cav_frame_info_get(frame: *const CavFrame, info: *mut CavFrameInfo);
     pub fn cav_frame_free(frame: *mut CavFrame);
+    pub fn cav_vdec_convert_rgba(dec: *mut CavVdec, src: *const CavFrame, width: c_int, height: c_int, out: *mut *mut CavFrame) -> c_int;
 
     pub fn cav_adec_open(input: *const CavInput, stream: c_int, out_rate: c_int, out_channels: c_int, out: *mut *mut CavAdec,
                          err: *mut c_char, err_len: c_int) -> c_int;

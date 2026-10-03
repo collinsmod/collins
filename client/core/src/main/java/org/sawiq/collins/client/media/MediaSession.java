@@ -28,12 +28,17 @@ public final class MediaSession implements AutoCloseable {
     public record Stats(long framesDecoded, long framesDropped, int queuedFrames, int queuedPackets, long bufferedAudioMs) {
     }
 
-    /**
-     * A decoded picture. Plane addresses point into native memory valid until the next acquire, seek or close.
-     *
-     * @param nv12 two planes (Y, interleaved UV) instead of three (Y, U, V)
-     */
-    public record VideoFrame(long ptsUs, boolean nv12, int width, int height, boolean fullRange, boolean bt709,
+    public enum PixelFormat {
+        /** Three planes: Y, U, V. */
+        I420,
+        /** Two planes: Y, interleaved UV. */
+        NV12,
+        /** One plane of R, G, B, A bytes. */
+        RGBA
+    }
+
+    /** A decoded picture. Plane addresses point into native memory valid until the next acquire, seek or close. */
+    public record VideoFrame(long ptsUs, PixelFormat format, int width, int height, boolean fullRange, boolean bt709,
                              long[] planes, int[] strides) {
     }
 
@@ -128,10 +133,14 @@ public final class MediaSession implements AutoCloseable {
             return Optional.empty();
         }
         long base = frameInfo;
-        boolean nv12 = MemoryUtil.memGetInt(base + 8) == 2;
+        PixelFormat format = switch (MemoryUtil.memGetInt(base + 8)) {
+            case 2 -> PixelFormat.NV12;
+            case 3 -> PixelFormat.RGBA;
+            default -> PixelFormat.I420;
+        };
         long[] planes = {MemoryUtil.memGetLong(base + 32), MemoryUtil.memGetLong(base + 40), MemoryUtil.memGetLong(base + 48)};
         int[] strides = {MemoryUtil.memGetInt(base + 56), MemoryUtil.memGetInt(base + 60), MemoryUtil.memGetInt(base + 64)};
-        return Optional.of(new VideoFrame(MemoryUtil.memGetLong(base), nv12, MemoryUtil.memGetInt(base + 12),
+        return Optional.of(new VideoFrame(MemoryUtil.memGetLong(base), format, MemoryUtil.memGetInt(base + 12),
                 MemoryUtil.memGetInt(base + 16), MemoryUtil.memGetInt(base + 20) != 0, MemoryUtil.memGetInt(base + 24) != 0,
                 planes, strides));
     }

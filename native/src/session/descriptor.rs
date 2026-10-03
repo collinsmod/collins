@@ -43,6 +43,28 @@ pub struct Descriptor {
     pub net: NetConfig,
     #[serde(default)]
     pub allow_files: bool,
+    /// When set, frames are delivered as RGBA scaled to fit inside this box (aspect kept, even sizes).
+    #[serde(default)]
+    pub rgba: Option<RgbaOutput>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RgbaOutput {
+    pub max_width: i32,
+    pub max_height: i32,
+}
+
+impl RgbaOutput {
+    /// Largest even size inside the box with the source's aspect ratio; never upscales.
+    pub fn fit(&self, width: i32, height: i32) -> (i32, i32) {
+        if width <= 0 || height <= 0 {
+            return (2, 2);
+        }
+        let scale = (self.max_width as f64 / width as f64).min(self.max_height as f64 / height as f64).min(1.0);
+        let even = |v: f64| ((v as i32) & !1).max(2);
+        (even(width as f64 * scale), even(height as f64 * scale))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]

@@ -147,3 +147,18 @@ fn local_files_are_refused_unless_allowed() {
     assert_eq!(session.state(), STATE_FAILED);
     session.close();
 }
+
+#[test]
+fn rgba_output_is_scaled_into_the_box() {
+    let Some(path) = clip() else { return eprintln!("ffmpeg not available, skipping") };
+    let session = start(&path, serde_json::json!({ "rgba": { "maxWidth": 160, "maxHeight": 160 } }));
+    wait_ready(&session);
+    let frame = session.acquire_frame(0).expect("first frame");
+    assert_eq!(frame.pix_format, collins_media::media::ffi::CAV_PIX_RGBA);
+    assert_eq!((frame.width, frame.height), (160, 120));
+    assert!(frame.strides[0] >= 160 * 4);
+    // SAFETY: the plane holds at least one row of `strides[0]` bytes while the frame is presented.
+    let first_pixel = unsafe { std::slice::from_raw_parts(frame.planes[0], 4) };
+    assert_eq!(first_pixel[3], 255, "alpha must be opaque");
+    session.close();
+}

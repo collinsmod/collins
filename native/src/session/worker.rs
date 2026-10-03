@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use super::descriptor::{HwDecode, TrackSource};
+use super::descriptor::{HwDecode, RgbaOutput, TrackSource};
 use super::{Descriptor, SessionInfo, Shared, TaggedFrame, VideoItem, STATE_FAILED};
 use crate::media::av::{AudioDecoder, Input, MediaError, Step, VideoDecoder};
 use crate::media::hw;
@@ -100,7 +100,8 @@ pub(super) fn run_main(shared: Arc<Shared>, threads: Threads, descriptor: Descri
 
     if let Some(decoder) = video {
         let worker_shared = shared.clone();
-        if !spawn(&threads, "Collins-Media-Video", move || run_video(worker_shared, decoder)) {
+        let rgba = descriptor.rgba;
+        if !spawn(&threads, "Collins-Media-Video", move || run_video(worker_shared, decoder, rgba)) {
             return shared_fail_thread(&shared);
         }
     }
@@ -228,7 +229,7 @@ fn trim_before(samples: &[i16], pts: Option<i64>, target_us: i64, channels: usiz
     (&samples[skip..], Some(target_us))
 }
 
-fn run_video(shared: Arc<Shared>, mut decoder: VideoDecoder) {
+fn run_video(shared: Arc<Shared>, mut decoder: VideoDecoder, rgba: Option<RgbaOutput>) {
     let mut decoder_generation = 0;
     while let Some(item) = shared.video_packets.pop(&shared.stop) {
         let current = shared.generation.load(Ordering::SeqCst);
@@ -244,8 +245,8 @@ fn run_video(shared: Arc<Shared>, mut decoder: VideoDecoder) {
             decoder_generation = generation;
         }
         let result = match packet.as_ref() {
-            Some(packet) => send_packet(&shared, &mut decoder, packet, generation),
-            None => decoder.send(None).map(|_| ()).and_then(|_| receive_frames(&shared, &mut decoder, generation)),
+            Some(packet) => send_packet(&shared, &mut decoder, packet, generation, rgba),
+            None => decoder.send(None).map(|_| ()).and_then(|_| receive_frames(&shared, &mut decoder, generation, rgba)),
         };
         match result {
             Ok(()) if packet.is_none() => {
@@ -263,20 +264,21 @@ fn run_video(shared: Arc<Shared>, mut decoder: VideoDecoder) {
     }
 }
 
-fn send_packet(shared: &Shared, decoder: &mut VideoDecoder, packet: &crate::media::av::Packet, generation: u64) -> Result<(), MediaError> {
+fn send_packet(shared: &Shared, decoder: &mut VideoDecoder, packet: &crate::media::av::Packet, generation: u64,
+               rgba: Option<RgbaOutput>) -> Result<(), MediaError> {
     loop {
         if decoder.send(Some(packet))? {
-            return receive_frames(shared, decoder, generation);
+            return receive_frames(shared, decoder, generation, rgba);
         }
         // The decoder is full: take frames out, then retry the same packet.
-        receive_frames(shared, decoder, generation)?;
+        receive_frames(shared, decoder, generation, rgba)?;
         if shared.is_stopped() {
             return Ok(());
         }
     }
 }
 
-fn receive_frames(shared: &Shared, decoder: &mut VideoDecoder, generation: u64) -> Result<(), MediaError> {
+fn receive_frames(shared: &Shared, decoder: &mut VideoDecoder, generation: u64, rgba: Option<RgbaOutput>) -> Result<(), MediaError> {
     loop {
         match decoder.receive()? {
             Step::Item(frame) => {
@@ -288,6 +290,14 @@ fn receive_frames(shared: &Shared, decoder: &mut VideoDecoder, generation: u64) 
                 if pts_us.is_some_and(|pts| pts < shared.seek_target_us.load(Ordering::SeqCst)) {
                     continue;
                 }
+                let frame = match rgba {
+                    Some(output) => {
+                        let info = frame.info();
+                        let (width, height) = output.fit(info.width, info.height);
+                        decoder.to_rgba(&frame, width, height)?
+                    }
+                    None => frame,
+                };
                 let tagged = TaggedFrame { frame, generation, pts_us };
                 if shared.frames.push(tagged, &shared.stop).is_err() {
                     return Ok(());

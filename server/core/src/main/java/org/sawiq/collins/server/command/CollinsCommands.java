@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.sawiq.collins.domain.access.Actor;
 import org.sawiq.collins.domain.access.Permission;
 import org.sawiq.collins.domain.media.MediaRef;
@@ -37,14 +38,26 @@ public final class CollinsCommands<S> {
 
     private static final String SCREEN = "screen";
 
-    private final ScreenService screens;
+    private final Supplier<ScreenService> screenService;
     private final SelectionStore selections;
     private final CommandBridge<S> bridge;
 
-    public CollinsCommands(ScreenService screens, SelectionStore selections, CommandBridge<S> bridge) {
-        this.screens = screens;
+    /**
+     * @param screenService the current service; mod servers register commands before the world (and therefore
+     *                      the service) exists, and again on every {@code /reload}
+     */
+    public CollinsCommands(Supplier<ScreenService> screenService, SelectionStore selections, CommandBridge<S> bridge) {
+        this.screenService = screenService;
         this.selections = selections;
         this.bridge = bridge;
+    }
+
+    private ScreenService screens() {
+        ScreenService service = screenService.get();
+        if (service == null) {
+            throw new IllegalStateException("Collins is not running on this server yet");
+        }
+        return service;
     }
 
     public LiteralCommandNode<S> build(String rootName) {
@@ -144,7 +157,7 @@ public final class CollinsCommands<S> {
     private RequiredArgumentBuilder<S, String> screenArg() {
         SuggestionProvider<S> suggestions = (ctx, builder) -> {
             String typed = builder.getRemaining().toLowerCase(Locale.ROOT);
-            for (Screen screen : screens.all()) {
+            for (Screen screen : screens().all()) {
                 String name = quoteIfNeeded(screen.name());
                 if (name.toLowerCase(Locale.ROOT).startsWith(typed) || screen.name().toLowerCase(Locale.ROOT).startsWith(typed)) {
                     builder.suggest(name);
@@ -203,9 +216,9 @@ public final class CollinsCommands<S> {
         if (bounds.isEmpty()) {
             return fail(source, "collins.error.not_flat");
         }
-        ActionOutcome outcome = screens.create(actor, name, here.dimension(), bounds.get());
+        ActionOutcome outcome = screens().create(actor, name, here.dimension(), bounds.get());
         if (!outcome.isSuccess()) {
-            return fail(source, outcome.messageKey(), screens.rules().maxScreenSideBlocks());
+            return fail(source, outcome.messageKey(), screens().rules().maxScreenSideBlocks());
         }
         selections.clear(actor.id());
         ScreenBounds created = outcome.screen().orElseThrow().bounds();
@@ -213,7 +226,7 @@ public final class CollinsCommands<S> {
     }
 
     private int list(S source) {
-        List<Screen> all = screens.all();
+        List<Screen> all = screens().all();
         if (all.isEmpty()) {
             return ok(source, "collins.screen.list.empty");
         }
@@ -274,7 +287,7 @@ public final class CollinsCommands<S> {
 
     private int withScreen(CommandContext<S> ctx, Function<Screen, Integer> body) {
         String name = StringArgumentType.getString(ctx, SCREEN);
-        Optional<Screen> screen = screens.findByName(name);
+        Optional<Screen> screen = screens().findByName(name);
         if (screen.isEmpty()) {
             return fail(ctx.getSource(), "collins.error.not_found");
         }
@@ -282,7 +295,7 @@ public final class CollinsCommands<S> {
     }
 
     private int apply(S source, Screen screen, ScreenAction action) {
-        ActionOutcome outcome = screens.apply(bridge.actor(source), screen.id(), ScreenService.ANY_REVISION, action);
+        ActionOutcome outcome = screens().apply(bridge.actor(source), screen.id(), ScreenService.ANY_REVISION, action);
         if (!outcome.isSuccess()) {
             return fail(source, outcome.messageKey());
         }

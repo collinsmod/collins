@@ -79,7 +79,7 @@ class NativeMediaIntegrationTest {
 
     private static MediaDescriptor descriptor() {
         return new MediaDescriptor(MediaDescriptor.Track.of(baseUrl + "/clip.webm"), null, 0,
-                MediaDescriptor.HardwareDecode.NEVER, true, new MediaDescriptor.NetworkSettings("", true, true));
+                MediaDescriptor.HardwareDecode.NEVER, true, new MediaDescriptor.NetworkSettings("", true, true), null);
     }
 
     @Test
@@ -126,7 +126,7 @@ class NativeMediaIntegrationTest {
     void privateAddressesAreBlockedByDefault(@TempDir Path cache) throws Exception {
         loadNatives(cache);
         MediaDescriptor blocked = new MediaDescriptor(MediaDescriptor.Track.of(baseUrl + "/clip.webm"), null, 0,
-                MediaDescriptor.HardwareDecode.NEVER, true, new MediaDescriptor.NetworkSettings("", true, false));
+                MediaDescriptor.HardwareDecode.NEVER, true, new MediaDescriptor.NetworkSettings("", true, false), null);
         try (MediaSession session = MediaSession.open(blocked)) {
             long deadline = System.currentTimeMillis() + 10_000;
             while (session.state() == MediaSession.State.OPENING && System.currentTimeMillis() < deadline) {

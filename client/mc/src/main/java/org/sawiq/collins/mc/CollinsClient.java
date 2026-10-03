@@ -1,0 +1,311 @@
+package org.sawiq.collins.mc;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import org.sawiq.collins.client.media.MediaDescriptor;
+import org.sawiq.collins.client.media.NativeHttpFetcher;
+import org.sawiq.collins.client.media.NativeLibrary;
+import org.sawiq.collins.client.net.ClientConnection;
+import org.sawiq.collins.client.resolve.DirectResolver;
+import org.sawiq.collins.client.resolve.QualityPolicy;
+import org.sawiq.collins.client.resolve.ResolverChain;
+import org.sawiq.collins.client.resolve.platform.RuTubeResolver;
+import org.sawiq.collins.client.resolve.platform.TwitchResolver;
+import org.sawiq.collins.client.resolve.platform.VkResolver;
+import org.sawiq.collins.domain.screen.ScreenId;
+import org.sawiq.collins.mc.audio.AudioPump;
+import org.sawiq.collins.mc.compat.McCompat;
+import org.sawiq.collins.mc.playback.PlaybackManager;
+import org.sawiq.collins.mc.playback.PlayerContext;
+import org.sawiq.collins.mc.playback.ScreenPlayer;
+import org.sawiq.collins.mc.ui.EditorScreen;
+import org.sawiq.collins.protocol.model.ClientCapabilities;
+import org.sawiq.collins.protocol.model.ServerFeature;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * The client side of Collins, shared by every loader.
+ *
+ * <p>One instance lives for the whole game; a {@link ClientConnection} and a {@link PlaybackManager} live for
+ * one server connection. Every method runs on the client thread unless noted.
+ */
+public final class CollinsClient {
+
+    public static final Logger LOG = LoggerFactory.getLogger("Collins");
+    private static final double EDITOR_REACH = 48;
+
+    private static CollinsClient instance;
+
+    private final LoaderBridge bridge;
+    private final Path configFile;
+    private final AudioPump audio = new AudioPump();
+    private ClientConfig config;
+    private ResolverChain resolver;
+    private ClientConnection connection;
+    private PlaybackManager playback;
+    private boolean helloSent;
+
+    private CollinsClient(LoaderBridge bridge) {
+        this.bridge = bridge;
+        this.configFile = bridge.configDirectory().resolve("collins").resolve("client.properties");
+        this.config = ClientConfig.load(configFile);
+    }
+
+    /** Creates the single client instance; called by the loader entrypoint. */
+    public static synchronized CollinsClient init(LoaderBridge bridge) {
+        if (instance == null) {
+            instance = new CollinsClient(bridge);
+            instance.loadNativesInBackground();
+        }
+        return instance;
+    }
+
+    public static Optional<CollinsClient> get() {
+        return Optional.ofNullable(instance);
+    }
+
+    public ClientConfig config() {
+        return config;
+    }
+
+    public void updateConfig(ClientConfig newConfig) {
+        config = newConfig;
+        newConfig.save(configFile);
+        rebuildResolver();
+        if (playback != null) {
+            playback.setBudget(new PlaybackManager.Budget(newConfig.maxActive(), newConfig.maxDistance()));
+        }
+    }
+
+    public Optional<ClientConnection> connection() {
+        return Optional.ofNullable(connection);
+    }
+
+    public Optional<PlaybackManager> playback() {
+        return Optional.ofNullable(playback);
+    }
+
+    private void loadNativesInBackground() {
+        Thread loader = new Thread(() -> {
+            Path cache = bridge.gameDirectory().resolve("collins").resolve("natives");
+            NativeLibrary.Status status = NativeLibrary.load(cache);
+            if (status.loaded()) {
+                LOG.info("Collins media engine ready ({})", status.libavVersion());
+            } else {
+                LOG.warn("Collins media engine unavailable: {}", status.reason());
+            }
+            Minecraft.getInstance().execute(this::rebuildResolver);
+        }, "Collins-Natives");
+        loader.setDaemon(true);
+        loader.start();
+    }
+
+    private void rebuildResolver() {
+        if (resolver != null) {
+            resolver.close();
+        }
+        boolean plainHttp = connection != null && connection.features().contains(ServerFeature.PLAIN_HTTP_MEDIA);
+        resolver = new ResolverChain(
+                List.of(new VkResolver(), new RuTubeResolver(), new TwitchResolver(), new DirectResolver()),
+                new NativeHttpFetcher(config.network(plainHttp)),
+                System::currentTimeMillis);
+    }
+
+    // ---- connection lifecycle ----
+
+    public void onJoin() {
+        onDisconnect();
+        connection = new ClientConnection(bridge::sendToServer, System::currentTimeMillis);
+        playback = new PlaybackManager(new Context(), new PlaybackManager.Budget(config.maxActive(), config.maxDistance()));
+        connection.screens().addListener(playback);
+        helloSent = false;
+        maybeSayHello();
+    }
+
+    /** The server announced its channels; it may only now be ready for our hello. */
+    public void onChannelsChanged() {
+        maybeSayHello();
+    }
+
+    private void maybeSayHello() {
+        if (connection == null || helloSent || !bridge.serverHasCollins()) {
+            return;
+        }
+        helloSent = true;
+        NativeLibrary.Status natives = NativeLibrary.status();
+        String locale = Minecraft.getInstance().options.languageCode;
+        connection.sayHello(bridge.modVersion(), bridge.loaderName(), bridge.minecraftVersion(), locale,
+                new ClientCapabilities(natives.loaded() ? "ok" : natives.reason(), 16384, List.of(), config.maxActive()));
+    }
+
+    public void onPayload(byte[] payload) {
+        if (connection != null) {
+            connection.onPacket(payload);
+        }
+    }
+
+    public void onDisconnect() {
+        if (playback != null) {
+            playback.close();
+            playback = null;
+        }
+        if (connection != null) {
+            connection.close();
+            connection = null;
+        }
+        helloSent = false;
+    }
+
+    // ---- per frame / per tick ----
+
+    public void tick() {
+        if (connection == null) {
+            return;
+        }
+        maybeSayHello();
+        connection.tick();
+        Minecraft minecraft = Minecraft.getInstance();
+        LocalPlayer player = minecraft.player;
+        if (player == null || playback == null) {
+            return;
+        }
+        boolean canPlay = config.enabled() && NativeLibrary.status().loaded() && resolver != null;
+        playback.setBudget(new PlaybackManager.Budget(canPlay ? config.maxActive() : 0, config.maxDistance()));
+        Vec3 eye = player.getEyePosition(1f);
+        playback.tick(new PlaybackManager.Viewer(eye.x, eye.y, eye.z, minecraft.options.fov().get(),
+                minecraft.getWindow().getHeight()));
+    }
+
+    /** Draws every screen; positions are made camera-relative here. Render thread. */
+    public void renderWorld(PoseStack poses, MultiBufferSource buffers, double cameraX, double cameraY, double cameraZ) {
+        if (playback == null || !config.enabled()) {
+            return;
+        }
+        double renderDistance = Minecraft.getInstance().options.renderDistance().get() * 16.0;
+        playback.render(poses, buffers, cameraX, cameraY, cameraZ, renderDistance);
+    }
+
+    /**
+     * Shift + right click on a screen opens its editor.
+     *
+     * @return true when the click was used and vanilla must not handle it
+     */
+    public boolean onUse() {
+        Minecraft minecraft = Minecraft.getInstance();
+        LocalPlayer player = minecraft.player;
+        if (playback == null || connection == null || player == null || !player.isShiftKeyDown() || minecraft.screen != null) {
+            return false;
+        }
+        Optional<ScreenPlayer> target = pick(player, minecraft.hitResult);
+        if (target.isEmpty()) {
+            return false;
+        }
+        openEditor(target.get().screen().id());
+        return true;
+    }
+
+    public void openEditor(ScreenId screen) {
+        if (connection == null) {
+            return;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        connection.openEditor(screen).thenAccept(opened -> minecraft.execute(() -> {
+            if (connection != null) {
+                minecraft.setScreen(new EditorScreen(connection, opened));
+            }
+        }));
+    }
+
+    private Optional<ScreenPlayer> pick(LocalPlayer player, HitResult vanillaHit) {
+        Vec3 eye = player.getEyePosition(1f);
+        Vec3 look = player.getViewVector(1f);
+        double[] origin = {eye.x, eye.y, eye.z};
+        double[] direction = {look.x, look.y, look.z};
+        double blockedAt = vanillaHit != null && vanillaHit.getType() != HitResult.Type.MISS
+                ? vanillaHit.getLocation().distanceTo(eye) + 0.05 : Double.MAX_VALUE;
+        ScreenPlayer best = null;
+        double bestDistance = EDITOR_REACH;
+        for (ScreenPlayer candidate : playback.players()) {
+            double distance = candidate.geometry().raycast(origin, direction);
+            if (distance >= 0 && distance < bestDistance && distance <= blockedAt) {
+                best = candidate;
+                bestDistance = distance;
+            }
+        }
+        return Optional.ofNullable(best);
+    }
+
+    /** {@link PlayerContext} backed by this client and the current connection. */
+    private final class Context implements PlayerContext {
+        private final QualityPolicy quality = new QualityPolicy(Set.of());
+
+        @Override
+        public ResolverChain resolver() {
+            return resolver;
+        }
+
+        @Override
+        public AudioPump audio() {
+            return audio;
+        }
+
+        @Override
+        public QualityPolicy quality() {
+            return quality;
+        }
+
+        @Override
+        public MediaDescriptor.NetworkSettings network() {
+            boolean plainHttp = connection != null && connection.features().contains(ServerFeature.PLAIN_HTTP_MEDIA);
+            return config.network(plainHttp);
+        }
+
+        @Override
+        public MediaDescriptor.HardwareDecode hardwareDecode() {
+            return config.hardwareDecode();
+        }
+
+        @Override
+        public int serverMaxHeight() {
+            return connection == null ? 0 : connection.maxVideoHeight();
+        }
+
+        @Override
+        public int playerMaxHeight() {
+            return config.maxHeight();
+        }
+
+        @Override
+        public String language() {
+            String code = Minecraft.getInstance().options.languageCode;
+            int underscore = code.indexOf('_');
+            return underscore > 0 ? code.substring(0, underscore) : code;
+        }
+
+        @Override
+        public long serverNowMs() {
+            return connection == null ? System.currentTimeMillis() : connection.clockSync().serverTime(System.currentTimeMillis());
+        }
+
+        @Override
+        public float volume() {
+            return McCompat.mediaVolume() * config.volume();
+        }
+
+        @Override
+        public void reportDuration(ScreenId screen, String mediaUrl, long durationMs) {
+            if (connection != null) {
+                connection.reportDuration(screen, mediaUrl, durationMs);
+            }
+        }
+    }
+}

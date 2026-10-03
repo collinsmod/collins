@@ -196,6 +196,16 @@ impl VideoDecoder {
         // SAFETY: self.raw is valid.
         unsafe { cav_vdec_flush(self.raw) };
     }
+
+    /// Converts `frame` to tightly sized RGBA using this decoder's cached scaler.
+    pub fn to_rgba(&mut self, frame: &Frame, width: i32, height: i32) -> Result<Frame, MediaError> {
+        let mut out = ptr::null_mut();
+        // SAFETY: both handles are valid; the result is a new frame owned by the caller.
+        match unsafe { cav_vdec_convert_rgba(self.raw, frame.raw, width, height, &mut out) } {
+            CAV_OK => Ok(Frame { raw: out }),
+            _ => Err(MediaError::Failed("RGBA conversion failed".into())),
+        }
+    }
 }
 
 impl Drop for VideoDecoder {

@@ -30,6 +30,7 @@ extern "C" {
 /* Pixel layouts handed to the renderer. Anything else is converted to I420 inside cav. */
 #define CAV_PIX_I420 1
 #define CAV_PIX_NV12 2
+#define CAV_PIX_RGBA 3
 
 
 typedef struct cav_io {
@@ -110,6 +111,11 @@ void cav_vdec_flush(cav_vdec *dec);
 void cav_vdec_close(cav_vdec *dec);
 
 void cav_frame_info_get(const cav_frame *frame, cav_frame_info *info);
+/*
+ * Converts a decoded frame to RGBA (R, G, B, A bytes) of the given size, honouring its colour matrix and range.
+ * Uses a scaler cached in dec, so call it from the decoder's thread. On CAV_OK *out owns the new frame.
+ */
+int cav_vdec_convert_rgba(cav_vdec *dec, const cav_frame *src, int width, int height, cav_frame **out);
 void cav_frame_free(cav_frame *frame);
 
 /* Output is interleaved signed 16-bit PCM at out_rate with out_channels (1 or 2). */

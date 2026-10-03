@@ -31,7 +31,7 @@ class LiveResolverTest {
         MediaDescriptor descriptor = new MediaDescriptor(
                 new MediaDescriptor.Track(choice.video().url(), media.headers(), choice.video().format()),
                 choice.audio().map(a -> new MediaDescriptor.Track(a.url(), media.headers(), a.format())).orElse(null), 0,
-                MediaDescriptor.HardwareDecode.AUTO, true, MediaDescriptor.NetworkSettings.DIRECT);
+                MediaDescriptor.HardwareDecode.AUTO, true, MediaDescriptor.NetworkSettings.DIRECT, null);
         try (MediaSession session = MediaSession.open(descriptor)) {
             long deadline = System.currentTimeMillis() + 15_000;
             while (session.state() == MediaSession.State.OPENING && System.currentTimeMillis() < deadline) {

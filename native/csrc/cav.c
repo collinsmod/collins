@@ -39,6 +39,7 @@ struct cav_vdec {
     AVCodecContext *ctx;
     AVFrame *scratch;
     struct SwsContext *sws;
+    struct SwsContext *sws_rgba;
     enum AVPixelFormat hw_pix_fmt;
     int64_t start_us;
 };
@@ -552,20 +553,60 @@ void cav_vdec_close(cav_vdec *dec) {
     }
     av_frame_free(&dec->scratch);
     sws_freeContext(dec->sws);
+    sws_freeContext(dec->sws_rgba);
     avcodec_free_context(&dec->ctx);
     av_free(dec);
+}
+
+int cav_vdec_convert_rgba(cav_vdec *dec, const cav_frame *src, int width, int height, cav_frame **out) {
+    *out = NULL;
+    const AVFrame *in = src->frame;
+    if (width <= 0 || height <= 0) {
+        return CAV_ERROR;
+    }
+    AVFrame *dst = av_frame_alloc();
+    if (!dst) {
+        return CAV_ERROR;
+    }
+    dst->format = AV_PIX_FMT_RGBA;
+    dst->width = width;
+    dst->height = height;
+    if (av_frame_get_buffer(dst, 32) < 0) {
+        av_frame_free(&dst);
+        return CAV_ERROR;
+    }
+    dec->sws_rgba = sws_getCachedContext(dec->sws_rgba, in->width, in->height, (enum AVPixelFormat) in->format,
+                                         width, height, AV_PIX_FMT_RGBA, SWS_BILINEAR, NULL, NULL, NULL);
+    if (!dec->sws_rgba) {
+        av_frame_free(&dst);
+        return CAV_ERROR;
+    }
+    int full_range = in->color_range == AVCOL_RANGE_JPEG || in->format == AV_PIX_FMT_YUVJ420P;
+    int bt709 = in->colorspace == AVCOL_SPC_BT709 || (in->colorspace == AVCOL_SPC_UNSPECIFIED && in->height >= 720);
+    sws_setColorspaceDetails(dec->sws_rgba, sws_getCoefficients(bt709 ? SWS_CS_ITU709 : SWS_CS_ITU601), full_range,
+                             sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
+    sws_scale(dec->sws_rgba, (const uint8_t *const *) in->data, in->linesize, 0, in->height, dst->data, dst->linesize);
+    cav_frame *result = av_mallocz(sizeof *result);
+    if (!result) {
+        av_frame_free(&dst);
+        return CAV_ERROR;
+    }
+    result->frame = dst;
+    result->pts_us = src->pts_us;
+    *out = result;
+    return CAV_OK;
 }
 
 void cav_frame_info_get(const cav_frame *frame, cav_frame_info *info) {
     const AVFrame *f = frame->frame;
     memset(info, 0, sizeof *info);
-    info->pix_format = f->format == AV_PIX_FMT_NV12 ? CAV_PIX_NV12 : CAV_PIX_I420;
+    info->pix_format = f->format == AV_PIX_FMT_NV12 ? CAV_PIX_NV12 : f->format == AV_PIX_FMT_RGBA ? CAV_PIX_RGBA : CAV_PIX_I420;
     info->width = f->width;
     info->height = f->height;
     info->pts_us = frame->pts_us;
     info->full_range = f->color_range == AVCOL_RANGE_JPEG || f->format == AV_PIX_FMT_YUVJ420P;
     info->bt709 = f->colorspace == AVCOL_SPC_BT709 || (f->colorspace == AVCOL_SPC_UNSPECIFIED && f->height >= 720);
-    int planes = info->pix_format == CAV_PIX_NV12 ? 2 : 3;
+    int planes = info->pix_format == CAV_PIX_RGBA ? 1 : info->pix_format == CAV_PIX_NV12 ? 2 : 3;
     for (int i = 0; i < planes; i++) {
         info->planes[i] = f->data[i];
         info->strides[i] = f->linesize[i];

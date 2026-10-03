@@ -17,6 +17,7 @@ dependencies {
     api(project(":core:protocol"))
     compileOnly(libs.gson)
     compileOnly(libs.lwjgl)
+    compileOnly(libs.lwjgl.openal)
     testImplementation(libs.gson)
     testImplementation(libs.lwjgl)
     testRuntimeOnly(variantOf(libs.lwjgl) { classifier(lwjglNatives) })
