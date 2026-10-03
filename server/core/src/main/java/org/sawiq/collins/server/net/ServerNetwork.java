@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
+import org.sawiq.collins.domain.access.Actor;
 import org.sawiq.collins.domain.access.Permission;
 import org.sawiq.collins.domain.screen.Screen;
 import org.sawiq.collins.protocol.ProtocolException;
@@ -25,6 +26,8 @@ import org.sawiq.collins.server.screen.ActionOutcome;
 import org.sawiq.collins.server.screen.ScreenEvent;
 import org.sawiq.collins.server.screen.ScreenEventListener;
 import org.sawiq.collins.server.screen.ScreenService;
+import org.sawiq.collins.server.share.ShareDesk;
+import org.sawiq.collins.server.share.ShareIds;
 import org.sawiq.collins.server.share.ShareService;
 
 /**
@@ -33,7 +36,7 @@ import org.sawiq.collins.server.share.ShareService;
  * <p>Only players that completed the handshake receive Collins packets. Updates go to players in the screen's
  * dimension; clients decide themselves what is close enough to play.
  */
-public final class ServerNetwork implements ScreenEventListener {
+public final class ServerNetwork implements ScreenEventListener, ShareDesk {
 
     /** Keeps a full snapshot batch under the 1 MiB clientbound limit even with maximum-length URLs. */
     private static final int SNAPSHOT_BATCH = 128;
@@ -252,14 +255,37 @@ public final class ServerNetwork implements ScreenEventListener {
         }
         ShareService.Submission submission = shares.submit(player, screen.get(), request.media());
         send(player, new ClientboundPackets.ActionResult(request.requestId(), submission.code(), submission.messageKey()));
-        submission.request().ifPresent(pending -> broadcastToApprovers(shareNotice(pending)));
+        submission.request().ifPresent(pending -> {
+            broadcastToApprovers(shareNotice(pending));
+            log.info(player.name() + " asks to show " + pending.media().url() + " on screen \"" + pending.screen().name()
+                    + "\"; answer with /collins share approve|decline " + ShareIds.shortId(pending.id()));
+        });
     }
 
     private void handleShareAnswer(PlayerSession session, ServerboundPackets.AnswerShare answer) {
         PlayerHandle approver = session.player();
-        switch (shares.answer(approver, answer.shareId(), answer.approve())) {
+        switch (answerShare(approver, answer.shareId(), answer.approve())) {
             case ShareService.Forbidden f -> send(approver, new ClientboundPackets.Notice("collins.error.forbidden", List.of()));
             case ShareService.Gone g -> send(approver, new ClientboundPackets.ShareClosed(answer.shareId()));
+            case ShareService.Declined d -> { }
+            case ShareService.Approved a -> {
+                if (!a.outcome().isSuccess()) {
+                    send(approver, new ClientboundPackets.Notice(a.outcome().messageKey(), List.of()));
+                }
+            }
+        }
+    }
+
+    @Override
+    public List<ShareService.ShareRequest> pendingShares() {
+        return shares.pending();
+    }
+
+    /** Approvers' lists are closed and the requester gets the verdict. */
+    @Override
+    public ShareService.AnswerResult answerShare(Actor approver, UUID shareId, boolean approve) {
+        ShareService.AnswerResult result = shares.answer(approver, shareId, approve);
+        switch (result) {
             case ShareService.Declined d -> {
                 broadcastToApprovers(new ClientboundPackets.ShareClosed(d.request().id()));
                 notifyPlayer(d.request().requesterId(), new ClientboundPackets.Notice("collins.share.declined",
@@ -269,11 +295,11 @@ public final class ServerNetwork implements ScreenEventListener {
                 broadcastToApprovers(new ClientboundPackets.ShareClosed(a.request().id()));
                 String key = a.outcome().isSuccess() ? "collins.share.approved" : a.outcome().messageKey();
                 notifyPlayer(a.request().requesterId(), new ClientboundPackets.Notice(key, List.of(a.request().screen().name())));
-                if (!a.outcome().isSuccess()) {
-                    send(approver, new ClientboundPackets.Notice(a.outcome().messageKey(), List.of()));
-                }
             }
+            case ShareService.Forbidden f -> { }
+            case ShareService.Gone g -> { }
         }
+        return result;
     }
 
     private ClientboundPackets.ShareRequested shareNotice(ShareService.ShareRequest request) {

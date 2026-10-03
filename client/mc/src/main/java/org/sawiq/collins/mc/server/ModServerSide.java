@@ -103,7 +103,8 @@ public final class ModServerSide {
 
     public void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
         CollinsCommands<CommandSourceStack> commands = new CollinsCommands<>(
-                () -> runtime == null ? null : runtime.screens(), selections, new Bridge());
+                () -> runtime == null ? null : runtime.screens(), () -> runtime == null ? null : runtime.network(),
+                selections, new Bridge());
         dispatcher.getRoot().addChild(commands.build("collins"));
     }
 

@@ -7,7 +7,9 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.BlockHitResult;
@@ -58,6 +60,7 @@ public final class LocalCommands<S> {
                 .then(urlCommand())
                 .then(seekCommand())
                 .then(inviteCommand())
+                .then(shareCommand())
                 .then(proxyCommand());
     }
 
@@ -81,6 +84,27 @@ public final class LocalCommands<S> {
                         reply(ctx.getSource(), client.invites().ignore(LongArgumentType.getLong(ctx, "id"))))))
                 .then(literal("send").then(nameArg().executes(ctx -> withScreen(ctx, screen ->
                         reply(ctx.getSource(), client.invites().send(ScreenState.of(screen)))))));
+    }
+
+    /** Targets of the Approve / Decline buttons in share request prompts. */
+    private LiteralArgumentBuilder<S> shareCommand() {
+        return literal("share")
+                .then(literal("approve").then(shareIdArg().executes(ctx -> answerShare(ctx, true))))
+                .then(literal("decline").then(shareIdArg().executes(ctx -> answerShare(ctx, false))));
+    }
+
+    private RequiredArgumentBuilder<S, String> shareIdArg() {
+        return RequiredArgumentBuilder.argument("share", StringArgumentType.word());
+    }
+
+    private int answerShare(CommandContext<S> ctx, boolean approve) {
+        UUID shareId;
+        try {
+            shareId = UUID.fromString(StringArgumentType.getString(ctx, "share"));
+        } catch (IllegalArgumentException e) {
+            return reply(ctx.getSource(), Component.translatable("collins.share.gone"));
+        }
+        return reply(ctx.getSource(), client.shares().answer(shareId, approve));
     }
 
     private LiteralArgumentBuilder<S> proxyCommand() {
@@ -186,7 +210,7 @@ public final class LocalCommands<S> {
         });
     }
 
-    private int withScreen(CommandContext<S> ctx, java.util.function.Function<Screen, Integer> body) {
+    private int withScreen(CommandContext<S> ctx, Function<Screen, Integer> body) {
         Optional<Screen> screen = client.localScreens().flatMap(local -> local.findByName(name(ctx)));
         if (screen.isEmpty()) {
             return reply(ctx.getSource(), Component.translatable("collins.local.unknown"));
@@ -207,9 +231,9 @@ public final class LocalCommands<S> {
         return 1;
     }
 
-    private static java.util.UUID selfId() {
+    private static UUID selfId() {
         var player = Minecraft.getInstance().player;
-        return player == null ? new java.util.UUID(0, 1) : player.getUUID();
+        return player == null ? new UUID(0, 1) : player.getUUID();
     }
 
     private static String quoted(String name) {

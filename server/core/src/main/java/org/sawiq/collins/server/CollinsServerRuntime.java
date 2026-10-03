@@ -75,7 +75,7 @@ public final class CollinsServerRuntime implements AutoCloseable {
     }
 
     public <S> CollinsCommands<S> commands(CommandBridge<S> bridge) {
-        return new CollinsCommands<>(() -> screens, selections, bridge);
+        return new CollinsCommands<>(() -> screens, () -> network, selections, bridge);
     }
 
     /** Re-reads {@code config.properties}; returns a failure message or empty. */

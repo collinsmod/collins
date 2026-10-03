@@ -25,6 +25,7 @@ import org.sawiq.collins.protocol.action.ScreenAction;
 import org.sawiq.collins.server.i18n.ServerMessages;
 import org.sawiq.collins.server.screen.ActionOutcome;
 import org.sawiq.collins.server.screen.ScreenService;
+import org.sawiq.collins.server.share.ShareDesk;
 
 /**
  * The {@code /collins} command tree, built once and registered by every server platform.
@@ -41,15 +42,19 @@ public final class CollinsCommands<S> {
     private final Supplier<ScreenService> screenService;
     private final SelectionStore selections;
     private final CommandBridge<S> bridge;
+    private final ShareCommands<S> shareCommands;
 
     /**
      * @param screenService the current service; mod servers register commands before the world (and therefore
      *                      the service) exists, and again on every {@code /reload}
+     * @param shareDesk     the current share requests, supplied the same way
      */
-    public CollinsCommands(Supplier<ScreenService> screenService, SelectionStore selections, CommandBridge<S> bridge) {
+    public CollinsCommands(Supplier<ScreenService> screenService, Supplier<ShareDesk> shareDesk, SelectionStore selections,
+                           CommandBridge<S> bridge) {
         this.screenService = screenService;
         this.selections = selections;
         this.bridge = bridge;
+        this.shareCommands = new ShareCommands<>(shareDesk, bridge);
     }
 
     private ScreenService screens() {
@@ -78,6 +83,7 @@ public final class CollinsCommands<S> {
                 .then(volumeCommand())
                 .then(radiusCommand())
                 .then(playlistCommand())
+                .then(shareCommands.build())
                 .then(literal("reload")
                         .requires(source -> bridge.actor(source).hasPermission(Permission.ADMIN_RELOAD))
                         .executes(ctx -> reload(ctx.getSource())));

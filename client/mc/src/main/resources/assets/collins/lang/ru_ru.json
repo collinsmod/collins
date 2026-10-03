@@ -77,5 +77,13 @@
   "collins.error.overlap": "Эта область пересекается с другим экраном.",
   "collins.error.screen_limit": "Вы достигли лимита экранов.",
   "collins.invite.someone": "Кто-то",
-  "collins.invite.accepted_anonymous": "Смотрите вместе. Этот экран видите только вы."
+  "collins.invite.accepted_anonymous": "Смотрите вместе. Этот экран видите только вы.",
+  "collins.editor.ask": "Попросить",
+  "collins.share.sent": "Запрос отправлен. Ответ придёт в чат.",
+  "collins.share.request": "%s просит показать видео с %s на экране «%s».",
+  "collins.share.approve": "[Одобрить]",
+  "collins.share.decline": "[Отклонить]",
+  "collins.share.gone": "На этот запрос уже ответили или он устарел.",
+  "collins.share.approving": "Одобрено.",
+  "collins.share.declining": "Отклонено."
 }

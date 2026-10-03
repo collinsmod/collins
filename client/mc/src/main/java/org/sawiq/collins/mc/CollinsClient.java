@@ -29,10 +29,12 @@ import org.sawiq.collins.mc.compat.McCompat;
 import org.sawiq.collins.mc.playback.PlaybackManager;
 import org.sawiq.collins.mc.playback.PlayerContext;
 import org.sawiq.collins.mc.playback.ScreenPlayer;
+import org.sawiq.collins.mc.share.ShareInbox;
 import org.sawiq.collins.mc.ui.EditorScreen;
 import org.sawiq.collins.protocol.model.ClientCapabilities;
 import org.sawiq.collins.protocol.model.ScreenState;
 import org.sawiq.collins.protocol.model.ServerFeature;
+import org.sawiq.collins.protocol.packet.clientbound.ClientboundPackets;
 import org.sawiq.collins.server.command.SelectionStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -60,6 +62,7 @@ public final class CollinsClient {
     private LocalScreens localScreens;
     private final InviteManager invites = new InviteManager(new InviteHost());
     private final SelectionStore selections = new SelectionStore();
+    private final ShareInbox shares = new ShareInbox(this::connection);
     private boolean helloSent;
     private int ticks;
 
@@ -105,6 +108,10 @@ public final class CollinsClient {
 
     public Optional<LocalScreens> localScreens() {
         return Optional.ofNullable(localScreens);
+    }
+
+    public ShareInbox shares() {
+        return shares;
     }
 
     public InviteManager invites() {
@@ -165,6 +172,16 @@ public final class CollinsClient {
                 minecraft.execute(() -> minecraft.gui.getChat().addMessage(
                         net.minecraft.network.chat.Component.translatable(key, args.toArray())));
             }
+
+            @Override
+            public void onShareRequested(ClientboundPackets.ShareRequested request) {
+                Minecraft.getInstance().execute(() -> shares.onRequested(request));
+            }
+
+            @Override
+            public void onShareClosed(java.util.UUID shareId) {
+                Minecraft.getInstance().execute(() -> shares.onClosed(shareId));
+            }
         });
         helloSent = false;
         maybeSayHello();
@@ -205,6 +222,7 @@ public final class CollinsClient {
             connection.close();
             connection = null;
         }
+        shares.clear();
         helloSent = false;
     }
 
@@ -245,22 +263,26 @@ public final class CollinsClient {
     }
 
     /**
-     * Shift + right click on a screen opens its editor.
-     *
-     * @return true when the click was used and vanilla must not handle it
+     * Shift + right click on a screen opens its editor. Runs before vanilla handles key presses each tick: with an
+     * empty hand and no block behind the screen vanilla fires no use event at all, so the click is taken here.
      */
-    public boolean onUse() {
+    public void beforeTick() {
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
         if (playback == null || connection == null || player == null || !player.isShiftKeyDown() || minecraft.screen != null) {
-            return false;
+            return;
         }
         Optional<ScreenPlayer> target = pick(player, minecraft.hitResult);
         if (target.isEmpty()) {
-            return false;
+            return;
         }
-        openEditor(target.get().screen().id());
-        return true;
+        boolean clicked = false;
+        while (minecraft.options.keyUse.consumeClick()) {
+            clicked = true;
+        }
+        if (clicked) {
+            openEditor(target.get().screen().id());
+        }
     }
 
     /**

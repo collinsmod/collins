@@ -86,8 +86,7 @@ public final class EditorScreen extends Screen {
         urlField.setValue(state.media().url());
         urlField.setHint(Component.translatable("collins.editor.url_hint"));
         addRenderableWidget(urlField);
-        addAction(Button.builder(Component.translatable("collins.editor.show"), b -> setMedia())
-                .bounds(left + PANEL_WIDTH - 80, top + ROW, 80, 20).build(), ActionKind.SET_MEDIA);
+        addShowButton(left + PANEL_WIDTH - 80, top + ROW);
 
         int y = top + ROW * 2 + 4;
         int w = (PANEL_WIDTH - 12) / 4;
@@ -118,6 +117,17 @@ public final class EditorScreen extends Screen {
 
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
                 .bounds(left + PANEL_WIDTH / 2 - 50, top + ROW * 6 + 8, 100, 20).build());
+    }
+
+    /** "Show" for editors; "Ask to show" for players who may only request a share. */
+    private void addShowButton(int x, int y) {
+        if (allowed.contains(ActionKind.SET_MEDIA) || !editing.canRequestShare()) {
+            addAction(Button.builder(Component.translatable("collins.editor.show"), b -> setMedia())
+                    .bounds(x, y, 80, 20).build(), ActionKind.SET_MEDIA);
+            return;
+        }
+        addRenderableWidget(Button.builder(Component.translatable("collins.editor.ask"), b -> requestShare())
+                .bounds(x, y, 80, 20).build());
     }
 
     private void addAction(Button button, ActionKind kind) {
@@ -177,6 +187,20 @@ public final class EditorScreen extends Screen {
     private void setMedia() {
         String url = urlField.getValue().strip();
         perform(new ScreenAction.SetMedia(url.isEmpty() ? MediaRef.NONE : MediaRef.of(url)));
+    }
+
+    private void requestShare() {
+        String url = urlField.getValue().strip();
+        if (url.isEmpty()) {
+            showResult(ResultCode.INVALID, "collins.error.url.empty");
+            return;
+        }
+        editing.requestShare(state.id(), MediaRef.of(url)).thenAccept(result -> minecraft.execute(() -> {
+            showResult(result.code(), result.messageKey());
+            if (result.code() == ResultCode.OK) {
+                message = Component.translatable("collins.share.sent");
+            }
+        }));
     }
 
     private void togglePause() {

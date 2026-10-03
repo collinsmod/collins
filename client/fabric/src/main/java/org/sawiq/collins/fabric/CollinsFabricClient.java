@@ -9,11 +9,8 @@ import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.C2SPlayChannelEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.fabric.api.event.player.UseBlockCallback;
-import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.SharedConstants;
-import net.minecraft.world.InteractionResult;
 import org.sawiq.collins.mc.CollinsClient;
 import org.sawiq.collins.mc.LoaderBridge;
 import org.sawiq.collins.mc.compat.CollinsPayload;
@@ -34,12 +31,9 @@ public final class CollinsFabricClient implements ClientModInitializer {
                 client.onChannelsChanged();
             }
         });
+        ClientTickEvents.START_CLIENT_TICK.register(minecraft -> client.beforeTick());
         ClientTickEvents.END_CLIENT_TICK.register(minecraft -> client.tick());
         FabricWorldRender.register(client);
-        UseBlockCallback.EVENT.register((player, level, hand, hit) ->
-                level.isClientSide() && client.onUse() ? InteractionResult.SUCCESS : InteractionResult.PASS);
-        UseItemCallback.EVENT.register((player, level, hand) ->
-                level.isClientSide() && client.onUse() ? InteractionResult.SUCCESS : InteractionResult.PASS);
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) -> dispatcher.register(
                 new LocalCommands<FabricClientCommandSource>(client, FabricClientCommandSource::sendFeedback).build()));
         ClientReceiveMessageEvents.ALLOW_CHAT.register((message, signed, sender, params, time) ->

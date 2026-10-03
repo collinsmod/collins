@@ -3,10 +3,12 @@ package org.sawiq.collins.mc.ui;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import org.sawiq.collins.client.net.ClientConnection;
+import org.sawiq.collins.domain.media.MediaRef;
 import org.sawiq.collins.domain.screen.ScreenId;
 import org.sawiq.collins.mc.local.LocalScreens;
 import org.sawiq.collins.protocol.action.ScreenAction;
 import org.sawiq.collins.protocol.model.ScreenState;
+import org.sawiq.collins.protocol.model.ServerFeature;
 import org.sawiq.collins.protocol.packet.ResultCode;
 
 /** Where an editor's changes go: the server for server screens, the local store for personal ones. */
@@ -24,6 +26,11 @@ public interface ScreenEditing {
 
     /** Personal screens can be shared through a chat invitation. */
     boolean isPersonal();
+
+    /** Whether a player who may not change the media can ask an approver to show a link. */
+    boolean canRequestShare();
+
+    CompletableFuture<Result> requestShare(ScreenId id, MediaRef media);
 
     static ScreenEditing server(ClientConnection connection) {
         return new ScreenEditing() {
@@ -45,6 +52,16 @@ public interface ScreenEditing {
             @Override
             public boolean isPersonal() {
                 return false;
+            }
+
+            @Override
+            public boolean canRequestShare() {
+                return connection.features().contains(ServerFeature.REQUEST_SHARES);
+            }
+
+            @Override
+            public CompletableFuture<Result> requestShare(ScreenId id, MediaRef media) {
+                return connection.requestShare(id, media).thenApply(r -> new Result(r.result(), r.messageKey()));
             }
         };
     }
@@ -70,6 +87,16 @@ public interface ScreenEditing {
             @Override
             public boolean isPersonal() {
                 return true;
+            }
+
+            @Override
+            public boolean canRequestShare() {
+                return false;
+            }
+
+            @Override
+            public CompletableFuture<Result> requestShare(ScreenId id, MediaRef media) {
+                return CompletableFuture.completedFuture(new Result(ResultCode.UNSUPPORTED, ""));
             }
         };
     }
