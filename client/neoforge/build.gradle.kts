@@ -93,6 +93,8 @@ tasks.named<ProcessResources>("processResources") {
     val props = mapOf(
         "version" to project.version.toString(),
         "minecraftRange" to mc.getValue("neoforge.range"),
+        // FML on 26.x renamed logoFile to iconFile and warns about the old key.
+        "iconKey" to (mc["neoforge.iconKey"] ?: "logoFile"),
     )
     inputs.properties(props)
     filesMatching("META-INF/neoforge.mods.toml") { expand(props) }

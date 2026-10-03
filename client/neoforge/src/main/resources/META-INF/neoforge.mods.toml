@@ -7,7 +7,7 @@ issueTrackerURL = "https://github.com/imsawiq/collins/issues"
 modId = "collins"
 version = "${version}"
 displayName = "Collins"
-logoFile = "assets/collins/icon.png"
+${iconKey} = "assets/collins/icon.png"
 authors = "sawiq_, Zorsh, EssciZ"
 description = '''
 Video screens for Minecraft: stream YouTube, VK Video, RuTube, Twitch and direct links in-game, synchronized for everyone.
