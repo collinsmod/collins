@@ -1,5 +1,6 @@
 package org.sawiq.collins.mc.ui;
 
+import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Set;
 import net.minecraft.client.gui.GuiGraphics;
@@ -13,6 +14,7 @@ import org.sawiq.collins.domain.playback.PlaybackMode;
 import org.sawiq.collins.domain.screen.FitMode;
 import org.sawiq.collins.domain.screen.ScreenSettings;
 import org.sawiq.collins.mc.CollinsClient;
+import org.sawiq.collins.mc.local.LocalScreens;
 import org.sawiq.collins.mc.playback.ScreenPlayer;
 import org.sawiq.collins.protocol.action.ActionKind;
 import org.sawiq.collins.protocol.action.ScreenAction;
@@ -36,21 +38,37 @@ public final class EditorScreen extends Screen {
     private static final int PANEL = 0xE0141418;
     private static final int ACCENT = 0xFF6366F1;
 
-    private final ClientConnection connection;
+    private final ScreenEditing editing;
     private final Set<ActionKind> allowed;
     private ScreenState state;
     private EditBox urlField;
     private Component message = Component.empty();
     private boolean messageIsError;
 
-    public EditorScreen(ClientConnection connection, ClientboundPackets.EditorOpened opened) {
+    private EditorScreen(ScreenEditing editing, ScreenState state, Set<ActionKind> allowed, Component denied) {
         super(Component.translatable("collins.editor.title"));
-        this.connection = connection;
-        this.allowed = opened.view().map(ClientboundPackets.EditorOpened.EditorView::allowedActions).orElse(Set.of());
-        this.state = opened.view().map(ClientboundPackets.EditorOpened.EditorView::screen).orElse(null);
-        if (opened.result() != ResultCode.OK) {
-            showResult(opened.result(), "");
+        this.editing = editing;
+        this.state = state;
+        this.allowed = Set.copyOf(allowed);
+        if (denied != null) {
+            this.message = denied;
+            this.messageIsError = true;
         }
+    }
+
+    /** Editor for a server screen with the actions the server allowed. */
+    public static EditorScreen forServer(ClientConnection connection, ClientboundPackets.EditorOpened opened) {
+        if (opened.result() != ResultCode.OK || opened.view().isEmpty()) {
+            return new EditorScreen(ScreenEditing.server(connection), null, Set.of(),
+                    Component.translatable("collins.error." + opened.result().name().toLowerCase(Locale.ROOT)));
+        }
+        var view = opened.view().get();
+        return new EditorScreen(ScreenEditing.server(connection), view.screen(), view.allowedActions(), null);
+    }
+
+    /** Editor for one of the player's personal screens; everything is allowed. */
+    public static EditorScreen forPersonal(LocalScreens screens, ScreenState state) {
+        return new EditorScreen(ScreenEditing.local(screens), state, EnumSet.allOf(ActionKind.class), null);
     }
 
     @Override
@@ -93,6 +111,10 @@ public final class EditorScreen extends Screen {
                 .bounds(left + w + 4, y, w, 20).build(), ActionKind.SET_LOOP);
         addAction(Button.builder(Component.translatable("collins.editor.delete"), b -> confirmDelete())
                 .bounds(left + PANEL_WIDTH - w, y, w, 20).build(), ActionKind.DELETE);
+        if (editing.isPersonal()) {
+            addRenderableWidget(Button.builder(Component.translatable("collins.editor.invite"), b -> invite())
+                    .bounds(left + (w + 4) * 2, y, w, 20).build());
+        }
 
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
                 .bounds(left + PANEL_WIDTH / 2 - 50, top + ROW * 6 + 8, 100, 20).build());
@@ -126,7 +148,7 @@ public final class EditorScreen extends Screen {
 
     private void refreshState() {
         if (state != null) {
-            connection.screens().get(state.id()).ifPresent(latest -> {
+            editing.current(state.id()).ifPresent(latest -> {
                 if (latest.revision() > state.revision()) {
                     state = latest;
                 }
@@ -135,8 +157,7 @@ public final class EditorScreen extends Screen {
     }
 
     private String statusLine() {
-        long now = connection.clockSync().serverTime(System.currentTimeMillis());
-        long position = state.timeline().positionAt(now);
+        long position = state.timeline().positionAt(editing.nowMs());
         String time = formatTime(position) + (state.timeline().hasKnownDuration() ? " / " + formatTime(state.timeline().durationMs()) : "");
         return (state.timeline().paused() ? "⏸ " : "▶ ") + time;
     }
@@ -163,8 +184,7 @@ public final class EditorScreen extends Screen {
     }
 
     private void seekBy(long deltaMs) {
-        long now = connection.clockSync().serverTime(System.currentTimeMillis());
-        perform(new ScreenAction.Seek(Math.max(0, state.timeline().positionAt(now) + deltaMs)));
+        perform(new ScreenAction.Seek(Math.max(0, state.timeline().positionAt(editing.nowMs()) + deltaMs)));
     }
 
     private void cycleMode() {
@@ -188,9 +208,9 @@ public final class EditorScreen extends Screen {
     }
 
     private void perform(ScreenAction action) {
-        connection.perform(state.id(), state.revision(), action).thenAccept(result -> minecraft.execute(() -> {
-            showResult(result.result(), result.messageKey());
-            if (action instanceof ScreenAction.Delete && result.result() == ResultCode.OK) {
+        editing.perform(state.id(), state.revision(), action).thenAccept(result -> minecraft.execute(() -> {
+            showResult(result.code(), result.messageKey());
+            if (action instanceof ScreenAction.Delete && result.code() == ResultCode.OK) {
                 onClose();
             } else {
                 rebuildWidgets();
@@ -207,6 +227,13 @@ public final class EditorScreen extends Screen {
         } else {
             message = Component.translatable("collins.error." + code.name().toLowerCase(Locale.ROOT));
         }
+    }
+
+    private void invite() {
+        CollinsClient.get().ifPresent(client -> {
+            message = client.invites().send(state);
+            messageIsError = false;
+        });
     }
 
     private Component modeLabel() {

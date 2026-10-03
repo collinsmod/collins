@@ -36,7 +36,7 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
     }
 
     /** Where the player is looking from. */
-    public record Viewer(double x, double y, double z, double fovDegrees, int windowHeight) {
+    public record Viewer(String dimension, double x, double y, double z, double fovDegrees, int windowHeight) {
     }
 
     private final PlayerContext context;
@@ -91,7 +91,8 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
         List<Candidate> candidates = new ArrayList<>();
         for (ScreenPlayer player : players.values()) {
             double distance = distanceTo(player.geometry(), viewer);
-            if (distance > budget.maxDistance() || !player.screen().media().isPresent()) {
+            boolean here = player.screen().dimension().equals(viewer.dimension());
+            if (!here || distance > budget.maxDistance() || !player.screen().media().isPresent()) {
                 continue;
             }
             double area = player.geometry().widthBlocks() * player.geometry().heightBlocks();
@@ -111,9 +112,12 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
     }
 
     /** Uploads due frames and draws every screen within {@code maxDistance}. Render thread. */
-    public void render(PoseStack poses, MultiBufferSource buffers, double cameraX, double cameraY, double cameraZ,
-                       double maxDistance) {
+    public void render(PoseStack poses, MultiBufferSource buffers, String dimension, double cameraX, double cameraY,
+                       double cameraZ, double maxDistance) {
         for (ScreenPlayer player : players.values()) {
+            if (!player.screen().dimension().equals(dimension)) {
+                continue;
+            }
             ScreenGeometry geometry = player.geometry();
             double[] center = geometry.center();
             double dx = center[0] - cameraX;
@@ -132,8 +136,11 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
         ScreenGeometry geometry = player.geometry();
         var texture = player.texture();
         if (!texture.hasPicture() || !player.screen().media().isPresent()) {
-            int color = player.phase() == ScreenPlayer.Phase.FAILED ? FAILED
-                    : player.screen().media().isPresent() ? LOADING : BLACK;
+            int color = switch (player.phase()) {
+                case FAILED -> FAILED;
+                case RESOLVING, OPENING -> LOADING;
+                case IDLE, PLAYING -> BLACK;
+            };
             QuadDrawer.drawSolid(poses, buffers, geometry.fullQuad(cameraX, cameraY, cameraZ), color);
             return;
         }

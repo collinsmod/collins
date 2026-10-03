@@ -11,6 +11,7 @@ import org.sawiq.collins.client.resolve.ResolvedMedia;
 import org.sawiq.collins.client.sync.DriftPolicy;
 import org.sawiq.collins.domain.playback.PlaybackMode;
 import org.sawiq.collins.domain.playback.Timeline;
+import org.sawiq.collins.mc.CollinsClient;
 import org.sawiq.collins.mc.audio.ScreenAudio;
 import org.sawiq.collins.mc.compat.ScreenTexture;
 import org.sawiq.collins.mc.render.ScreenGeometry;
@@ -281,7 +282,7 @@ public final class ScreenPlayer implements AutoCloseable {
     }
 
     private long targetPositionMs() {
-        return screen.timeline().positionAt(context.serverNowMs());
+        return screen.timeline().positionAt(context.nowMs(screen));
     }
 
     private void reportDuration(MediaSession.Info info) {
@@ -313,6 +314,7 @@ public final class ScreenPlayer implements AutoCloseable {
     private void fail(String message) {
         stopMedia();
         error = message == null || message.isBlank() ? "Playback failed" : message;
+        CollinsClient.LOG.warn("Screen \"{}\" cannot play: {}", screen.name(), error);
         phase = Phase.FAILED;
         failedAtMs = System.currentTimeMillis();
         context.resolver().invalidate(screen.media().url());

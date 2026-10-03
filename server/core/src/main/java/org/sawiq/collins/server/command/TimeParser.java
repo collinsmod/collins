@@ -3,14 +3,14 @@ package org.sawiq.collins.server.command;
 import java.util.OptionalLong;
 
 /** Parses {@code 90}, {@code 1:30} or {@code 1:02:30} into milliseconds. */
-final class TimeParser {
+public final class TimeParser {
 
     private static final long MAX_SECONDS = 7L * 24 * 60 * 60;
 
     private TimeParser() {
     }
 
-    static OptionalLong parseMillis(String text) {
+    public static OptionalLong parseMillis(String text) {
         String[] parts = text.strip().split(":", -1);
         if (parts.length == 0 || parts.length > 3) {
             return OptionalLong.empty();

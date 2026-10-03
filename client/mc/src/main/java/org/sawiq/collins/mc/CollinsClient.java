@@ -23,13 +23,17 @@ import org.sawiq.collins.client.resolve.platform.VkResolver;
 import org.sawiq.collins.client.resolve.platform.YouTubeResolver;
 import org.sawiq.collins.domain.screen.ScreenId;
 import org.sawiq.collins.mc.audio.AudioPump;
+import org.sawiq.collins.mc.local.InviteManager;
+import org.sawiq.collins.mc.local.LocalScreens;
 import org.sawiq.collins.mc.compat.McCompat;
 import org.sawiq.collins.mc.playback.PlaybackManager;
 import org.sawiq.collins.mc.playback.PlayerContext;
 import org.sawiq.collins.mc.playback.ScreenPlayer;
 import org.sawiq.collins.mc.ui.EditorScreen;
 import org.sawiq.collins.protocol.model.ClientCapabilities;
+import org.sawiq.collins.protocol.model.ScreenState;
 import org.sawiq.collins.protocol.model.ServerFeature;
+import org.sawiq.collins.server.command.SelectionStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -53,7 +57,11 @@ public final class CollinsClient {
     private ResolverChain resolver;
     private ClientConnection connection;
     private PlaybackManager playback;
+    private LocalScreens localScreens;
+    private final InviteManager invites = new InviteManager(new InviteHost());
+    private final SelectionStore selections = new SelectionStore();
     private boolean helloSent;
+    private int ticks;
 
     private CollinsClient(LoaderBridge bridge) {
         this.bridge = bridge;
@@ -95,6 +103,23 @@ public final class CollinsClient {
         return Optional.ofNullable(playback);
     }
 
+    public Optional<LocalScreens> localScreens() {
+        return Optional.ofNullable(localScreens);
+    }
+
+    public InviteManager invites() {
+        return invites;
+    }
+
+    public SelectionStore selections() {
+        return selections;
+    }
+
+    /** True when the connected server runs Collins (screens and editing go through it). */
+    public boolean serverHasCollins() {
+        return connection != null && connection.isConnected();
+    }
+
     private void loadNativesInBackground() {
         Thread loader = new Thread(() -> {
             Path cache = bridge.gameDirectory().resolve("collins").resolve("natives");
@@ -128,6 +153,11 @@ public final class CollinsClient {
         connection = new ClientConnection(bridge::sendToServer, System::currentTimeMillis);
         playback = new PlaybackManager(new Context(), new PlaybackManager.Budget(config.maxActive(), config.maxDistance()));
         connection.screens().addListener(playback);
+        LocalPlayer self = Minecraft.getInstance().player;
+        java.util.UUID selfId = self != null ? self.getUUID() : new java.util.UUID(0, 1);
+        String selfName = self != null ? self.getGameProfile().name() : "player";
+        localScreens = new LocalScreens(bridge.configDirectory().resolve("collins").resolve("local-screens")
+                .resolve(McCompat.worldKey() + ".json"), selfId, selfName, playback);
         connection.addEvents(new ClientConnection.Events() {
             @Override
             public void onNotice(String key, List<String> args) {
@@ -163,6 +193,10 @@ public final class CollinsClient {
     }
 
     public void onDisconnect() {
+        if (localScreens != null) {
+            localScreens.close();
+            localScreens = null;
+        }
         if (playback != null) {
             playback.close();
             playback = null;
@@ -182,6 +216,9 @@ public final class CollinsClient {
         }
         maybeSayHello();
         connection.tick();
+        if (localScreens != null && ++ticks % 20 == 0) {
+            localScreens.tick();
+        }
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
         if (player == null || playback == null) {
@@ -190,7 +227,7 @@ public final class CollinsClient {
         boolean canPlay = config.enabled() && NativeLibrary.status().loaded() && resolver != null;
         playback.setBudget(new PlaybackManager.Budget(canPlay ? config.maxActive() : 0, config.maxDistance()));
         Vec3 eye = player.getEyePosition(1f);
-        playback.tick(new PlaybackManager.Viewer(eye.x, eye.y, eye.z, minecraft.options.fov().get(),
+        playback.tick(new PlaybackManager.Viewer(McCompat.dimensionId(player.level()), eye.x, eye.y, eye.z, minecraft.options.fov().get(),
                 minecraft.getWindow().getHeight()));
     }
 
@@ -199,8 +236,12 @@ public final class CollinsClient {
         if (playback == null || !config.enabled()) {
             return;
         }
-        double renderDistance = Minecraft.getInstance().options.renderDistance().get() * 16.0;
-        playback.render(poses, buffers, cameraX, cameraY, cameraZ, renderDistance);
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) {
+            return;
+        }
+        double renderDistance = minecraft.options.renderDistance().get() * 16.0;
+        playback.render(poses, buffers, McCompat.dimensionId(minecraft.level), cameraX, cameraY, cameraZ, renderDistance);
     }
 
     /**
@@ -222,14 +263,29 @@ public final class CollinsClient {
         return true;
     }
 
+    /**
+     * Chat line seen by the player; used to spot invitations.
+     *
+     * @param sender the signed sender's name, or {@code null} for system and unsigned lines
+     * @return false when the line was replaced by an invitation prompt and should not be shown
+     */
+    public boolean allowChatMessage(String sender, String plainText) {
+        return !invites.onChat(sender, plainText);
+    }
+
     public void openEditor(ScreenId screen) {
         if (connection == null) {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
+        if (localScreens != null && localScreens.contains(screen)) {
+            localScreens.find(screen).ifPresent(local -> minecraft.setScreen(
+                    EditorScreen.forPersonal(localScreens, ScreenState.of(local))));
+            return;
+        }
         connection.openEditor(screen).thenAccept(opened -> minecraft.execute(() -> {
             if (connection != null) {
-                minecraft.setScreen(new EditorScreen(connection, opened));
+                minecraft.setScreen(EditorScreen.forServer(connection, opened));
             }
         }));
     }
@@ -251,6 +307,29 @@ public final class CollinsClient {
             }
         }
         return Optional.ofNullable(best);
+    }
+
+    private final class InviteHost implements InviteManager.Host {
+        @Override
+        public boolean invitesEnabled() {
+            return config.invites();
+        }
+
+        @Override
+        public boolean serverHasCollins() {
+            return CollinsClient.this.serverHasCollins();
+        }
+
+        @Override
+        public Optional<LocalScreens> localScreens() {
+            return Optional.ofNullable(localScreens);
+        }
+
+        @Override
+        public String currentDimension() {
+            var level = Minecraft.getInstance().level;
+            return level == null ? "" : McCompat.dimensionId(level);
+        }
     }
 
     /** {@link PlayerContext} backed by this client and the current connection. */
@@ -301,8 +380,11 @@ public final class CollinsClient {
         }
 
         @Override
-        public long serverNowMs() {
-            return connection == null ? System.currentTimeMillis() : connection.clockSync().serverTime(System.currentTimeMillis());
+        public long nowMs(org.sawiq.collins.protocol.model.ScreenState screen) {
+            boolean personal = localScreens != null && localScreens.contains(screen.id());
+            return personal || connection == null
+                    ? System.currentTimeMillis()
+                    : connection.clockSync().serverTime(System.currentTimeMillis());
         }
 
         @Override
@@ -312,7 +394,9 @@ public final class CollinsClient {
 
         @Override
         public void reportDuration(ScreenId screen, String mediaUrl, long durationMs) {
-            if (connection != null) {
+            if (localScreens != null && localScreens.contains(screen)) {
+                localScreens.reportDuration(screen, mediaUrl, durationMs);
+            } else if (connection != null) {
                 connection.reportDuration(screen, mediaUrl, durationMs);
             }
         }

@@ -31,8 +31,8 @@ public interface PlayerContext {
     /** Player's language, for example {@code ru}. */
     String language();
 
-    /** Server time now, from the clock estimate (or local time for personal screens). */
-    long serverNowMs();
+    /** Time base of {@code screen}'s timeline now: estimated server time, or local time for personal screens. */
+    long nowMs(org.sawiq.collins.protocol.model.ScreenState screen);
 
     /** Player volume for screens, 0–1 (master × jukebox × Collins slider). */
     float volume();
