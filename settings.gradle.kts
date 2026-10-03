@@ -1,10 +1,12 @@
 pluginManagement {
     includeBuild("build-logic")
     val loomVersion = "1.18.2"
+    val modDevVersion = "2.0.147"
     resolutionStrategy {
         eachPlugin {
             when (requested.id.id) {
                 "net.fabricmc.fabric-loom", "net.fabricmc.fabric-loom-remap" -> useVersion(loomVersion)
+                "net.neoforged.moddev" -> useVersion(modDevVersion)
             }
         }
     }
@@ -12,6 +14,8 @@ pluginManagement {
         gradlePluginPortal()
         mavenCentral()
         maven("https://maven.fabricmc.net/")
+        // Mirror of maven.neoforged.net, which some networks cannot reach over https.
+        maven("https://maven.creeperhost.net/") { content { includeGroupByRegex("net\\.neoforged.*") } }
         maven("https://maven.neoforged.net/releases")
         maven("https://maven.minecraftforge.net/")
     }

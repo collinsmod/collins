@@ -1,0 +1,105 @@
+import org.gradle.api.tasks.compile.JavaCompile
+
+plugins {
+    id("collins.minecraft-version")
+    id("net.neoforged.moddev")
+    id("collins.natives")
+}
+
+@Suppress("UNCHECKED_CAST")
+val mc = extra["mc"] as Map<String, String>
+
+// ModDevGradle adds project repositories, which makes Gradle ignore the ones from settings.
+// The mirror comes first so builds work where maven.neoforged.net is unreachable over https.
+repositories {
+    maven("https://maven.creeperhost.net/") {
+        content { includeGroupByRegex("net\\.neoforged.*") }
+    }
+    mavenCentral()
+    maven("https://libraries.minecraft.net/")
+    maven("https://jitpack.io") {
+        content { includeGroup("com.github.TeamNewPipe") }
+    }
+}
+
+group = providers.gradleProperty("collins.group").get()
+version = "${providers.gradleProperty("collins.version").get()}+${mc.getValue("minecraft")}"
+base { archivesName = "collins-neoforge" }
+
+val javaVersion = mc.getValue("java").toInt()
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(javaVersion)
+}
+tasks.withType<JavaCompile>().configureEach {
+    options.encoding = "UTF-8"
+    options.release = javaVersion
+}
+
+// Shared Minecraft code lives in client/mc and is compiled here against NeoForge's Minecraft jar.
+val mcShared = rootProject.layout.projectDirectory.dir("client/mc/src")
+sourceSets.main {
+    java.srcDir(mcShared.dir("main/java"))
+    java.srcDir(mcShared.dir("${mc.getValue("compat.render")}/java"))
+    java.srcDir(layout.projectDirectory.dir("src/${mc.getValue("compat.render")}/java"))
+    resources.srcDir(mcShared.dir("main/resources"))
+}
+
+neoForge {
+    version = mc.getValue("neoforge")
+    mods {
+        register("collins") {
+            sourceSet(sourceSets.main.get())
+        }
+    }
+    runs {
+        register("client") {
+            client()
+            // `-Pcollins.devServer=host:port` joins that server right away.
+            providers.gradleProperty("collins.devServer").orNull?.let { server ->
+                programArguments.addAll("--quickPlayMultiplayer", server, "--username", "CollinsDev")
+            }
+        }
+        register("server") {
+            server()
+            programArgument("--nogui")
+        }
+    }
+}
+
+val bundled: Configuration = configurations.create("bundled")
+
+dependencies {
+    implementation(project(":client:core"))
+    implementation(project(":server:core"))
+    bundled(project(":client:core"))
+    bundled(project(":server:core"))
+    // Third-party libraries ship as nested jars so NeoForge can deduplicate them with other mods.
+    for (library in listOf(
+        "com.github.TeamNewPipe:NewPipeExtractor:${libs.versions.newpipe.get()}",
+        "com.github.TeamNewPipe:nanojson:e9d656ddb49a412a5a0a5d5ef20ca7ef09549996",
+        "org.jsoup:jsoup:1.22.2",
+        "org.mozilla:rhino:1.8.1",
+        "org.mozilla:rhino-engine:1.8.1",
+        "com.google.protobuf:protobuf-javalite:4.35.1",
+    )) {
+        jarJar(library)
+    }
+}
+
+tasks.named<ProcessResources>("processResources") {
+    val props = mapOf(
+        "version" to project.version.toString(),
+        "minecraftRange" to mc.getValue("neoforge.range"),
+    )
+    inputs.properties(props)
+    filesMatching("META-INF/neoforge.mods.toml") { expand(props) }
+}
+
+// Collins' own pure-Java modules go into the mod jar; Minecraft already ships Gson, Brigadier and LWJGL.
+tasks.named<Jar>("jar") {
+    dependsOn(bundled)
+    from(bundled.filter { it.name.startsWith("collins-") }.map { zipTree(it) }) {
+        exclude("META-INF/MANIFEST.MF")
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}

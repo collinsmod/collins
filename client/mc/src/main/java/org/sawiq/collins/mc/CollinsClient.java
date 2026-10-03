@@ -136,7 +136,7 @@ public final class CollinsClient {
             } else {
                 LOG.warn("Collins media engine unavailable: {}", status.reason());
             }
-            Minecraft.getInstance().execute(this::rebuildResolver);
+            // The resolver is built on the next client tick: NeoForge constructs mods before Minecraft exists.
         }, "Collins-Natives");
         loader.setDaemon(true);
         loader.start();
@@ -229,6 +229,9 @@ public final class CollinsClient {
     // ---- per frame / per tick ----
 
     public void tick() {
+        if (resolver == null && NativeLibrary.status().loaded()) {
+            rebuildResolver();
+        }
         if (connection == null) {
             return;
         }
