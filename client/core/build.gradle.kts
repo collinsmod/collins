@@ -15,6 +15,7 @@ val lwjglNatives = when {
 // Minecraft provides Gson and LWJGL at runtime; the core only compiles against them.
 dependencies {
     api(project(":core:protocol"))
+    implementation(libs.newpipe)
     compileOnly(libs.gson)
     compileOnly(libs.lwjgl)
     compileOnly(libs.lwjgl.openal)

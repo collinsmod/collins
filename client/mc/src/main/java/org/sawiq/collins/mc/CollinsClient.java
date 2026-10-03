@@ -20,6 +20,7 @@ import org.sawiq.collins.client.resolve.ResolverChain;
 import org.sawiq.collins.client.resolve.platform.RuTubeResolver;
 import org.sawiq.collins.client.resolve.platform.TwitchResolver;
 import org.sawiq.collins.client.resolve.platform.VkResolver;
+import org.sawiq.collins.client.resolve.platform.YouTubeResolver;
 import org.sawiq.collins.domain.screen.ScreenId;
 import org.sawiq.collins.mc.audio.AudioPump;
 import org.sawiq.collins.mc.compat.McCompat;
@@ -115,7 +116,7 @@ public final class CollinsClient {
         }
         boolean plainHttp = connection != null && connection.features().contains(ServerFeature.PLAIN_HTTP_MEDIA);
         resolver = new ResolverChain(
-                List.of(new VkResolver(), new RuTubeResolver(), new TwitchResolver(), new DirectResolver()),
+                List.of(new YouTubeResolver(), new VkResolver(), new RuTubeResolver(), new TwitchResolver(), new DirectResolver()),
                 new NativeHttpFetcher(config.network(plainHttp)),
                 System::currentTimeMillis);
     }
@@ -127,6 +128,14 @@ public final class CollinsClient {
         connection = new ClientConnection(bridge::sendToServer, System::currentTimeMillis);
         playback = new PlaybackManager(new Context(), new PlaybackManager.Budget(config.maxActive(), config.maxDistance()));
         connection.screens().addListener(playback);
+        connection.addEvents(new ClientConnection.Events() {
+            @Override
+            public void onNotice(String key, List<String> args) {
+                Minecraft minecraft = Minecraft.getInstance();
+                minecraft.execute(() -> minecraft.gui.getChat().addMessage(
+                        net.minecraft.network.chat.Component.translatable(key, args.toArray())));
+            }
+        });
         helloSent = false;
         maybeSayHello();
     }

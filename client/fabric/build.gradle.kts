@@ -12,6 +12,14 @@ val obfuscated = mc.getValue("obfuscated").toBoolean()
 apply(plugin = if (obfuscated) "net.fabricmc.fabric-loom-remap" else "net.fabricmc.fabric-loom")
 apply(plugin = "collins.natives")
 
+// Loom adds project repositories, which makes Gradle ignore the ones from settings.
+repositories {
+    mavenCentral()
+    maven("https://jitpack.io") {
+        content { includeGroup("com.github.TeamNewPipe") }
+    }
+}
+
 // Dev runs: `-Pcollins.devServer=host:port` joins that server right away.
 providers.gradleProperty("collins.devServer").orNull?.let { server ->
     extensions.configure<net.fabricmc.loom.api.LoomGradleExtensionAPI> {
@@ -59,6 +67,17 @@ dependencies {
     "implementation"(project(":server:core"))
     bundled(project(":client:core"))
     bundled(project(":server:core"))
+    // Third-party libraries ship as nested jars so Fabric can deduplicate them with other mods.
+    for (library in listOf(
+        "com.github.TeamNewPipe:NewPipeExtractor:${libs.versions.newpipe.get()}",
+        "com.github.TeamNewPipe:nanojson:e9d656ddb49a412a5a0a5d5ef20ca7ef09549996",
+        "org.jsoup:jsoup:1.22.2",
+        "org.mozilla:rhino:1.8.1",
+        "org.mozilla:rhino-engine:1.8.1",
+        "com.google.protobuf:protobuf-javalite:4.35.1",
+    )) {
+        "include"(library)
+    }
 }
 
 tasks.named<ProcessResources>("processResources") {

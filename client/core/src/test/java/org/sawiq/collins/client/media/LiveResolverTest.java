@@ -12,7 +12,9 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 import org.sawiq.collins.client.resolve.QualityPolicy;
 import org.sawiq.collins.client.resolve.ResolvedMedia;
+import org.sawiq.collins.client.resolve.MediaResolver;
 import org.sawiq.collins.client.resolve.platform.VkResolver;
+import org.sawiq.collins.client.resolve.platform.YouTubeResolver;
 
 /** Hits real platforms; run with {@code -Dcollins.liveTests=true}. Results depend on the network and the platform. */
 @EnabledIfSystemProperty(named = "collins.liveTests", matches = "true")
@@ -20,11 +22,20 @@ class LiveResolverTest {
 
     @Test
     void vkVideoResolvesAndPlays(@TempDir Path cache) throws Exception {
+        resolveAndPlay(cache, new VkResolver(), "https://vk.com/video-22822305_456239018");
+    }
+
+    @Test
+    void youtubeVideoResolvesAndPlays(@TempDir Path cache) throws Exception {
+        resolveAndPlay(cache, new YouTubeResolver(), "https://www.youtube.com/watch?v=jNQXAC9IVRw");
+    }
+
+    private static void resolveAndPlay(Path cache, MediaResolver resolver, String url) throws Exception {
         NativeLibrary.Status status = NativeLibrary.load(cache);
         assumeTrue(status.loaded(), status.reason());
         NativeHttpFetcher http = new NativeHttpFetcher(MediaDescriptor.NetworkSettings.DIRECT);
 
-        ResolvedMedia media = new VkResolver().resolve(URI.create("https://vk.com/video-22822305_456239018"), http);
+        ResolvedMedia media = resolver.resolve(URI.create(url), http);
 
         assertFalse(media.videos().isEmpty());
         QualityPolicy.Choice choice = new QualityPolicy(Set.of()).choose(media, 480, "ru").orElseThrow();
@@ -38,8 +49,8 @@ class LiveResolverTest {
                 Thread.sleep(10);
             }
             assertEquals(MediaSession.State.READY, session.state(), session.error());
-            System.out.println("VK '" + media.title() + "': " + media.videos().size() + " variants, opened "
-                    + session.info().width() + "x" + session.info().height());
+            System.out.println(media.platform() + " '" + media.title() + "': " + media.videos().size() + " variants, opened "
+                    + session.info().width() + "x" + session.info().height() + " audio " + session.info().hasAudio());
         }
     }
 }
