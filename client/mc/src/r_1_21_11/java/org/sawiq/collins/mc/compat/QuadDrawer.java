@@ -5,7 +5,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
@@ -24,17 +23,17 @@ public final class QuadDrawer {
     }
 
     /** Video picture; {@code brightness} 0–2 is applied through the vertex colour (capped at full white). */
-    public static void drawTextured(PoseStack poses, MultiBufferSource buffers, ScreenTexture texture, Quad quad, float brightness) {
-        VertexConsumer consumer = buffers.getBuffer(RenderTypes.text(texture.id()));
+    public static void drawTextured(WorldCanvas canvas, ScreenTexture texture, Quad quad, float brightness) {
+        VertexConsumer consumer = canvas.buffers().getBuffer(RenderTypes.text(texture.id()));
         int shade = Math.round(Math.min(1f, brightness) * 255);
-        emit(poses, consumer, quad, shade, shade, shade, 255);
+        emit(canvas.poses(), consumer, quad, shade, shade, shade, 255);
     }
 
     /** Flat colour, used for letterbox bars and screens without a picture. */
-    public static void drawSolid(PoseStack poses, MultiBufferSource buffers, Quad quad, int argb) {
+    public static void drawSolid(WorldCanvas canvas, Quad quad, int argb) {
         ensureWhite();
-        VertexConsumer consumer = buffers.getBuffer(RenderTypes.text(WHITE));
-        emit(poses, consumer, quad, (argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, (argb >>> 24) & 0xFF);
+        VertexConsumer consumer = canvas.buffers().getBuffer(RenderTypes.text(WHITE));
+        emit(canvas.poses(), consumer, quad, (argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, (argb >>> 24) & 0xFF);
     }
 
     private static void emit(PoseStack poses, VertexConsumer consumer, Quad quad, int r, int g, int b, int a) {

@@ -7,6 +7,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.sawiq.collins.mc.CollinsClient;
+import org.sawiq.collins.mc.compat.WorldCanvas;
 
 /** World render hook for NeoForge on 1.21.11 (render-state based world rendering). */
 final class NeoForgeWorldRender {
@@ -19,7 +20,7 @@ final class NeoForgeWorldRender {
             PoseStack poses = event.getPoseStack() != null ? event.getPoseStack() : new PoseStack();
             Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
             MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-            client.renderWorld(poses, buffers, camera.x, camera.y, camera.z);
+            client.renderWorld(new WorldCanvas(poses, buffers), camera.x, camera.y, camera.z);
             buffers.endBatch();
         });
     }

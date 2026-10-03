@@ -1,6 +1,5 @@
 package org.sawiq.collins.mc.playback;
 
-import com.mojang.blaze3d.vertex.PoseStack;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -9,11 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import net.minecraft.client.renderer.MultiBufferSource;
 import org.sawiq.collins.client.screen.ScreenListener;
 import org.sawiq.collins.domain.screen.FitMode;
 import org.sawiq.collins.domain.screen.ScreenId;
 import org.sawiq.collins.mc.compat.QuadDrawer;
+import org.sawiq.collins.mc.compat.WorldCanvas;
 import org.sawiq.collins.mc.render.Quad;
 import org.sawiq.collins.mc.render.ScreenGeometry;
 import org.sawiq.collins.protocol.model.ScreenState;
@@ -112,7 +111,7 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
     }
 
     /** Uploads due frames and draws every screen within {@code maxDistance}. Render thread. */
-    public void render(PoseStack poses, MultiBufferSource buffers, String dimension, double cameraX, double cameraY,
+    public void render(WorldCanvas canvas, String dimension, double cameraX, double cameraY,
                        double cameraZ, double maxDistance) {
         for (ScreenPlayer player : players.values()) {
             if (!player.screen().dimension().equals(dimension)) {
@@ -127,11 +126,11 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
                 continue;
             }
             player.uploadFrame();
-            drawScreen(poses, buffers, player, cameraX, cameraY, cameraZ);
+            drawScreen(canvas, player, cameraX, cameraY, cameraZ);
         }
     }
 
-    private void drawScreen(PoseStack poses, MultiBufferSource buffers, ScreenPlayer player, double cameraX, double cameraY,
+    private void drawScreen(WorldCanvas canvas, ScreenPlayer player, double cameraX, double cameraY,
                             double cameraZ) {
         ScreenGeometry geometry = player.geometry();
         var texture = player.texture();
@@ -141,14 +140,14 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
                 case RESOLVING, OPENING -> LOADING;
                 case IDLE, PLAYING -> BLACK;
             };
-            QuadDrawer.drawSolid(poses, buffers, geometry.fullQuad(cameraX, cameraY, cameraZ), color);
+            QuadDrawer.drawSolid(canvas, geometry.fullQuad(cameraX, cameraY, cameraZ), color);
             return;
         }
         FitMode fit = player.screen().settings().fit();
         Quad picture = geometry.pictureQuad(fit, texture.width(), texture.height(), cameraX, cameraY, cameraZ);
-        QuadDrawer.drawTextured(poses, buffers, texture, picture, player.screen().settings().brightness());
+        QuadDrawer.drawTextured(canvas, texture, picture, player.screen().settings().brightness());
         for (Quad bar : geometry.letterboxBars(fit, texture.width(), texture.height(), cameraX, cameraY, cameraZ)) {
-            QuadDrawer.drawSolid(poses, buffers, bar, BLACK);
+            QuadDrawer.drawSolid(canvas, bar, BLACK);
         }
     }
 

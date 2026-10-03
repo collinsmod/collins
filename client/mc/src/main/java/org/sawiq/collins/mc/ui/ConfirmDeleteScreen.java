@@ -1,12 +1,14 @@
 package org.sawiq.collins.mc.ui;
 
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import org.sawiq.collins.mc.compat.CollinsScreen;
+import org.sawiq.collins.mc.compat.McCompat;
+import org.sawiq.collins.mc.compat.UiCanvas;
 
 /** Asks once more before a screen is deleted, naming the screen. */
-final class ConfirmDeleteScreen extends Screen {
+final class ConfirmDeleteScreen extends CollinsScreen {
 
     private final Screen parent;
     private final String screenName;
@@ -22,17 +24,16 @@ final class ConfirmDeleteScreen extends Screen {
     @Override
     protected void init() {
         addRenderableWidget(Button.builder(Component.translatable("collins.editor.delete_confirm"), b -> {
-            minecraft.setScreen(parent);
+            McCompat.setScreen(parent);
             onConfirm.run();
         }).bounds(width / 2 - 104, height / 2 + 10, 100, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), b -> minecraft.setScreen(parent))
+        addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), b -> McCompat.setScreen(parent))
                 .bounds(width / 2 + 4, height / 2 + 10, 100, 20).build());
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.render(graphics, mouseX, mouseY, partialTick);
-        graphics.drawCenteredString(font, Component.translatable("collins.editor.delete_question", screenName),
+    protected void drawOverWidgets(UiCanvas canvas) {
+        canvas.centeredText(font, Component.translatable("collins.editor.delete_question", screenName),
                 width / 2, height / 2 - 14, 0xFFE6E6EA);
     }
 

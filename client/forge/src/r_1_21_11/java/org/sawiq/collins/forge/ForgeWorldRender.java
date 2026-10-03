@@ -13,6 +13,7 @@ import net.minecraftforge.client.FramePassManager;
 import net.minecraftforge.client.event.AddFramePassEvent;
 import org.joml.Quaternionf;
 import org.sawiq.collins.mc.CollinsClient;
+import org.sawiq.collins.mc.compat.WorldCanvas;
 
 /**
  * World render hook for Forge on 1.21.11. Forge has no render-stage event on this version, so screens draw in
@@ -45,7 +46,7 @@ final class ForgeWorldRender {
             PoseStack poses = new PoseStack();
             poses.mulPose(new Quaternionf(camera.orientation).conjugate());
             MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-            client.renderWorld(poses, buffers, camera.pos.x, camera.pos.y, camera.pos.z);
+            client.renderWorld(new WorldCanvas(poses, buffers), camera.pos.x, camera.pos.y, camera.pos.z);
             buffers.endBatch();
         }
     }

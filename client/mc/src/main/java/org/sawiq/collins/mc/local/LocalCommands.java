@@ -188,7 +188,7 @@ public final class LocalCommands<S> {
     private int edit(Screen screen) {
         Minecraft minecraft = Minecraft.getInstance();
         client.localScreens().ifPresent(local ->
-                minecraft.execute(() -> minecraft.setScreen(EditorScreen.forPersonal(local, ScreenState.of(screen)))));
+                minecraft.execute(() -> McCompat.setScreen(EditorScreen.forPersonal(local, ScreenState.of(screen)))));
         return 1;
     }
 

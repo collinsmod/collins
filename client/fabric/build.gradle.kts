@@ -20,6 +20,14 @@ repositories {
     }
 }
 
+// The dev server gets its own folder so its world and settings stay apart from the client's.
+extensions.configure<net.fabricmc.loom.api.LoomGradleExtensionAPI> {
+    runs.named("server") {
+        runDir("run-server")
+        programArgs("--nogui")
+    }
+}
+
 // Dev runs: `-Pcollins.devServer=host:port` joins that server right away.
 providers.gradleProperty("collins.devServer").orNull?.let { server ->
     extensions.configure<net.fabricmc.loom.api.LoomGradleExtensionAPI> {

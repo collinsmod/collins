@@ -1,7 +1,6 @@
 package org.sawiq.collins.fabric;
 
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -30,7 +29,7 @@ final class FabricServerSide {
         ServerTickEvents.END_SERVER_TICK.register(server -> side.onTick());
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> side.onJoin(handler.getPlayer()));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> side.onQuit(handler.getPlayer()));
-        ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> side.onDimensionChanged(player));
+        FabricCompat.onPlayerChangedDimension(side::onDimensionChanged);
         ServerPlayNetworking.registerGlobalReceiver(CollinsPayload.TYPE, (payload, context) -> side.onPacket(context.player(), payload.data()));
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> side.registerCommands(dispatcher));
     }

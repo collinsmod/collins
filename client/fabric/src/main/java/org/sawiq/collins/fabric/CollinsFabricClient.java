@@ -6,7 +6,6 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
-import net.fabricmc.fabric.api.client.networking.v1.C2SPlayChannelEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
@@ -26,11 +25,7 @@ public final class CollinsFabricClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(CollinsPayload.TYPE, (payload, context) -> client.onPayload(payload.data()));
         ClientPlayConnectionEvents.JOIN.register((handler, sender, minecraft) -> client.onJoin());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, minecraft) -> client.onDisconnect());
-        C2SPlayChannelEvents.REGISTER.register((handler, sender, minecraft, channels) -> {
-            if (channels.stream().anyMatch(CollinsPayload::isCollinsChannel)) {
-                client.onChannelsChanged();
-            }
-        });
+        FabricCompat.onCollinsChannelRegistered(client::onChannelsChanged);
         ClientTickEvents.START_CLIENT_TICK.register(minecraft -> client.beforeTick());
         ClientTickEvents.END_CLIENT_TICK.register(minecraft -> client.tick());
         FabricWorldRender.register(client);

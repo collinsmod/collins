@@ -1,13 +1,11 @@
 package org.sawiq.collins.mc;
 
-import com.mojang.blaze3d.vertex.PoseStack;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.sawiq.collins.client.media.MediaDescriptor;
@@ -26,6 +24,7 @@ import org.sawiq.collins.mc.audio.AudioPump;
 import org.sawiq.collins.mc.local.InviteManager;
 import org.sawiq.collins.mc.local.LocalScreens;
 import org.sawiq.collins.mc.compat.McCompat;
+import org.sawiq.collins.mc.compat.WorldCanvas;
 import org.sawiq.collins.mc.playback.PlaybackManager;
 import org.sawiq.collins.mc.playback.PlayerContext;
 import org.sawiq.collins.mc.playback.ScreenPlayer;
@@ -169,7 +168,7 @@ public final class CollinsClient {
             @Override
             public void onNotice(String key, List<String> args) {
                 Minecraft minecraft = Minecraft.getInstance();
-                minecraft.execute(() -> minecraft.gui.getChat().addMessage(
+                minecraft.execute(() -> McCompat.showInChat(
                         net.minecraft.network.chat.Component.translatable(key, args.toArray())));
             }
 
@@ -253,7 +252,7 @@ public final class CollinsClient {
     }
 
     /** Draws every screen; positions are made camera-relative here. Render thread. */
-    public void renderWorld(PoseStack poses, MultiBufferSource buffers, double cameraX, double cameraY, double cameraZ) {
+    public void renderWorld(WorldCanvas canvas, double cameraX, double cameraY, double cameraZ) {
         if (playback == null || !config.enabled()) {
             return;
         }
@@ -262,7 +261,7 @@ public final class CollinsClient {
             return;
         }
         double renderDistance = minecraft.options.renderDistance().get() * 16.0;
-        playback.render(poses, buffers, McCompat.dimensionId(minecraft.level), cameraX, cameraY, cameraZ, renderDistance);
+        playback.render(canvas, McCompat.dimensionId(minecraft.level), cameraX, cameraY, cameraZ, renderDistance);
     }
 
     /**
@@ -272,7 +271,7 @@ public final class CollinsClient {
     public void beforeTick() {
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
-        if (playback == null || connection == null || player == null || !player.isShiftKeyDown() || minecraft.screen != null) {
+        if (playback == null || connection == null || player == null || !player.isShiftKeyDown() || McCompat.currentScreen() != null) {
             return;
         }
         Optional<ScreenPlayer> target = pick(player, minecraft.hitResult);
@@ -304,13 +303,13 @@ public final class CollinsClient {
         }
         Minecraft minecraft = Minecraft.getInstance();
         if (localScreens != null && localScreens.contains(screen)) {
-            localScreens.find(screen).ifPresent(local -> minecraft.setScreen(
+            localScreens.find(screen).ifPresent(local -> McCompat.setScreen(
                     EditorScreen.forPersonal(localScreens, ScreenState.of(local))));
             return;
         }
         connection.openEditor(screen).thenAccept(opened -> minecraft.execute(() -> {
             if (connection != null) {
-                minecraft.setScreen(EditorScreen.forServer(connection, opened));
+                McCompat.setScreen(EditorScreen.forServer(connection, opened));
             }
         }));
     }

@@ -3,10 +3,8 @@ package org.sawiq.collins.mc.ui;
 import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Set;
-import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.sawiq.collins.client.net.ClientConnection;
 import org.sawiq.collins.domain.media.MediaRef;
@@ -14,6 +12,9 @@ import org.sawiq.collins.domain.playback.PlaybackMode;
 import org.sawiq.collins.domain.screen.FitMode;
 import org.sawiq.collins.domain.screen.ScreenSettings;
 import org.sawiq.collins.mc.CollinsClient;
+import org.sawiq.collins.mc.compat.CollinsScreen;
+import org.sawiq.collins.mc.compat.McCompat;
+import org.sawiq.collins.mc.compat.UiCanvas;
 import org.sawiq.collins.mc.local.LocalScreens;
 import org.sawiq.collins.mc.playback.ScreenPlayer;
 import org.sawiq.collins.protocol.action.ActionKind;
@@ -28,7 +29,7 @@ import org.sawiq.collins.protocol.packet.clientbound.ClientboundPackets;
  * <p>The server decided which actions this player may use; buttons for the rest are disabled. Every change is
  * sent with the revision shown here, so a stale editor gets a conflict instead of overwriting newer edits.
  */
-public final class EditorScreen extends Screen {
+public final class EditorScreen extends CollinsScreen {
 
     private static final int PANEL_WIDTH = 330;
     private static final int ROW = 24;
@@ -136,24 +137,29 @@ public final class EditorScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    protected void drawBehindWidgets(UiCanvas canvas) {
         refreshState();
         int left = (width - PANEL_WIDTH) / 2;
         int top = height / 2 - 80;
-        graphics.fill(left - 10, top - 10, left + PANEL_WIDTH + 10, top + ROW * 7 + 6, PANEL);
-        graphics.fill(left - 10, top - 10, left + PANEL_WIDTH + 10, top - 8, ACCENT);
-        super.render(graphics, mouseX, mouseY, partialTick);
+        canvas.fill(left - 10, top - 10, left + PANEL_WIDTH + 10, top + ROW * 7 + 6, PANEL);
+        canvas.fill(left - 10, top - 10, left + PANEL_WIDTH + 10, top - 8, ACCENT);
+    }
+
+    @Override
+    protected void drawOverWidgets(UiCanvas canvas) {
+        int left = (width - PANEL_WIDTH) / 2;
+        int top = height / 2 - 80;
         if (state == null) {
-            graphics.drawCenteredString(font, message, width / 2, height / 2 - 10, ERROR);
+            canvas.centeredText(font, message, width / 2, height / 2 - 10, ERROR);
             return;
         }
-        graphics.drawString(font, state.name(), left, top + 2, TEXT);
-        graphics.drawString(font, statusLine(), left + 120, top + 2, MUTED);
+        canvas.text(font, state.name(), left, top + 2, TEXT);
+        canvas.text(font, statusLine(), left + 120, top + 2, MUTED);
         int volume = Math.round(state.settings().volume() * 100);
         int volumeX = left + (PANEL_WIDTH - 12) / 4 * 2 + 8 + 34;
-        graphics.drawString(font, Component.translatable("collins.editor.volume", volume), volumeX, top + ROW * 3 + 10, TEXT);
-        graphics.drawString(font, playerLine(), left, top + ROW * 5 + 4, MUTED);
-        graphics.drawString(font, message, left, top + ROW * 5 + 16, messageIsError ? ERROR : MUTED);
+        canvas.text(font, Component.translatable("collins.editor.volume", volume), volumeX, top + ROW * 3 + 10, TEXT);
+        canvas.text(font, playerLine(), left, top + ROW * 5 + 4, MUTED);
+        canvas.text(font, message, left, top + ROW * 5 + 16, messageIsError ? ERROR : MUTED);
     }
 
     private void refreshState() {
@@ -228,7 +234,7 @@ public final class EditorScreen extends Screen {
     }
 
     private void confirmDelete() {
-        minecraft.setScreen(new ConfirmDeleteScreen(this, state.name(), () -> perform(new ScreenAction.Delete())));
+        McCompat.setScreen(new ConfirmDeleteScreen(this, state.name(), () -> perform(new ScreenAction.Delete())));
     }
 
     private void perform(ScreenAction action) {

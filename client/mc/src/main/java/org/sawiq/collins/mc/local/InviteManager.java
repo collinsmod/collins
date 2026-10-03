@@ -10,7 +10,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import org.sawiq.collins.client.invite.Invite;
 import org.sawiq.collins.client.invite.InviteCodec;
@@ -128,10 +127,9 @@ public final class InviteManager {
         Component who = sender.isEmpty() ? Component.translatable("collins.invite.someone") : Component.literal(sender);
         Component line = Component.translatable("collins.invite.prompt", who, mediaHost).copy()
                 .append(" ").append(watch).append(" ").append(ignore);
-        var chat = Minecraft.getInstance().gui.getChat();
-        chat.addMessage(line);
+        McCompat.showInChat(line);
         if (!isKnownHost(mediaHost)) {
-            chat.addMessage(Component.translatable("collins.invite.ip_warning", mediaHost).copy().withStyle(ChatFormatting.GOLD));
+            McCompat.showInChat(Component.translatable("collins.invite.ip_warning", mediaHost).copy().withStyle(ChatFormatting.GOLD));
         }
     }
 
