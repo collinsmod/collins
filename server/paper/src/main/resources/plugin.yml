@@ -1,0 +1,32 @@
+name: Collins
+version: "${version}"
+main: org.sawiq.collins.paper.CollinsPaperPlugin
+api-version: "1.21"
+folia-supported: true
+description: Server-controlled video screens for Minecraft.
+authors: [sawiq_, Zorsh, EssciZ]
+website: https://modrinth.com/project/collins-paper
+
+permissions:
+  collins.screen.create:
+    default: op
+  collins.screen.delete:
+    default: op
+  collins.screen.edit:
+    default: op
+  collins.screen.control:
+    default: op
+  collins.screen.mode.broadcast:
+    default: op
+  collins.share.request:
+    default: true
+  collins.share.approve:
+    default: op
+  collins.playlist.manage:
+    default: op
+  collins.admin.bypass:
+    default: op
+  collins.admin.menu:
+    default: op
+  collins.admin.reload:
+    default: op
