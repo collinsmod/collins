@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use ureq::config::Config;
 use ureq::unversioned::transport::DefaultConnector;
-use ureq::{Agent, Proxy};
+use ureq::{Agent, Proxy, ResponseExt};
 
 use super::resolver::PublicResolver;
 
@@ -44,6 +44,14 @@ impl std::fmt::Display for NetError {
 }
 
 impl std::error::Error for NetError {}
+
+/// A buffered response for API calls.
+pub struct FetchResponse {
+    pub status: u16,
+    pub final_url: String,
+    pub content_type: String,
+    pub body: Vec<u8>,
+}
 
 /// A response body positioned at {@code start}.
 pub struct RangeResponse {
@@ -117,6 +125,37 @@ impl HttpClient {
         let mut body = String::new();
         response.into_body().into_reader().take(max_bytes).read_to_string(&mut body).map_err(|e| NetError::Io(e.to_string()))?;
         Ok(body)
+    }
+
+    /// Generic request for resolver API calls. Returns status, final URL after redirects and up to
+    /// `max_bytes` of body.
+    pub fn fetch(&self, method: &str, url: &str, headers: &[(String, String)], body: Option<&[u8]>, max_bytes: u64)
+                 -> Result<FetchResponse, NetError> {
+        self.check_url(url)?;
+        let response = match (method, body) {
+            ("POST", Some(body)) => {
+                let mut request = self.agent.post(url);
+                for (name, value) in headers {
+                    request = request.header(name.as_str(), value.as_str());
+                }
+                request.send(body)
+            }
+            ("GET", None) => {
+                let mut request = self.agent.get(url);
+                for (name, value) in headers {
+                    request = request.header(name.as_str(), value.as_str());
+                }
+                request.call()
+            }
+            _ => return Err(NetError::Blocked(format!("unsupported request {method}"))),
+        }
+        .map_err(|e| NetError::Io(e.to_string()))?;
+        let status = response.status().as_u16();
+        let final_url = response.get_uri().to_string();
+        let content_type = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+        let mut bytes = Vec::new();
+        response.into_body().into_reader().take(max_bytes).read_to_end(&mut bytes).map_err(|e| NetError::Io(e.to_string()))?;
+        Ok(FetchResponse { status, final_url, content_type, body: bytes })
     }
 
     fn send(&self, url: &str, headers: &[(String, String)], range: Option<&str>) -> Result<ureq::http::Response<ureq::Body>, NetError> {

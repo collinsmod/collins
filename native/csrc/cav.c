@@ -185,7 +185,7 @@ static int interrupt_cb(void *opaque) {
 
 /* ---------- input ---------- */
 
-int cav_input_open(const cav_io *io, const char *url, cav_input **out, char *err, int err_len) {
+int cav_input_open(const cav_io *io, const char *url, const char *format_name, cav_input **out, char *err, int err_len) {
     *out = NULL;
     cav_input *in = av_mallocz(sizeof *in);
     if (!in) {
@@ -221,7 +221,17 @@ int cav_input_open(const cav_io *io, const char *url, cav_input **out, char *err
     av_dict_set(&options, "analyzeduration", "1500000", 0);
     av_dict_set(&options, "fpsprobesize", "8", 0);
     av_dict_set(&options, "max_streams", "32", 0);
-    int ret = avformat_open_input(&fmt, url, NULL, &options);
+    const AVInputFormat *forced = NULL;
+    if (format_name && format_name[0]) {
+        forced = av_find_input_format(format_name);
+    }
+    if (forced && strcmp(format_name, "hls") == 0) {
+        /* Platform CDNs (VK, Twitch) serve playlists and segments without file extensions. */
+        av_dict_set(&options, "allowed_extensions", "ALL", 0);
+        av_dict_set(&options, "allowed_segment_extensions", "ALL", 0);
+        av_dict_set(&options, "extension_picky", "0", 0);
+    }
+    int ret = avformat_open_input(&fmt, url, forced, &options);
     av_dict_free(&options);
     if (ret < 0) {
         /* avformat_open_input frees fmt but never a custom pb. */

@@ -23,7 +23,7 @@ fn open_input(shared: &Shared, client: &Arc<HttpClient>, source: &TrackSource, a
         interrupted: shared.stop.clone(),
         allow_files,
     };
-    Input::open(&source.url, context)
+    Input::open(&source.url, source.format.as_deref().filter(|f| !f.is_empty()), context)
 }
 
 fn spawn(threads: &Threads, name: &str, body: impl FnOnce() + Send + 'static) -> bool {

@@ -53,14 +53,17 @@ pub struct Input {
 unsafe impl Send for Input {}
 
 impl Input {
-    pub fn open(url: &str, context: IoContext) -> Result<Input, MediaError> {
+    /// `format` forces a demuxer (for example `hls`) when the resolver knows it; None lets libav probe.
+    pub fn open(url: &str, format: Option<&str>, context: IoContext) -> Result<Input, MediaError> {
         let context = Box::new(context);
         let callbacks = Box::new(context.callbacks());
         let url = CString::new(url).map_err(|_| MediaError::Failed("URL contains NUL".into()))?;
+        let format = format.map(CString::new).transpose().map_err(|_| MediaError::Failed("format contains NUL".into()))?;
+        let format_ptr = format.as_ref().map_or(ptr::null(), |f| f.as_ptr());
         let mut raw = ptr::null_mut();
         let mut err = [0 as c_char; ERR_LEN];
         // SAFETY: callbacks and context are boxed and stored in the returned Input, so they outlive `raw`.
-        let code = unsafe { cav_input_open(&*callbacks, url.as_ptr(), &mut raw, err.as_mut_ptr(), ERR_LEN as c_int) };
+        let code = unsafe { cav_input_open(&*callbacks, url.as_ptr(), format_ptr, &mut raw, err.as_mut_ptr(), ERR_LEN as c_int) };
         if code != CAV_OK {
             return Err(error_from(code, &err));
         }

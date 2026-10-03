@@ -5,5 +5,5 @@ pub mod client;
 mod resolver;
 pub mod stream;
 
-pub use client::{HttpClient, NetConfig, NetError, redact};
+pub use client::{FetchResponse, HttpClient, NetConfig, NetError, redact};
 pub use stream::HttpStream;

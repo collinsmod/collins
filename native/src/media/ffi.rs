@@ -92,7 +92,8 @@ unsafe extern "C" {
     pub fn cav_init();
     pub fn cav_version() -> *const c_char;
 
-    pub fn cav_input_open(io: *const CavIo, url: *const c_char, out: *mut *mut CavInput, err: *mut c_char, err_len: c_int) -> c_int;
+    pub fn cav_input_open(io: *const CavIo, url: *const c_char, format_name: *const c_char, out: *mut *mut CavInput,
+                          err: *mut c_char, err_len: c_int) -> c_int;
     pub fn cav_input_info(input: *const CavInput, info: *mut CavStreamInfo);
     pub fn cav_input_read(input: *mut CavInput, out: *mut *mut CavPacket) -> c_int;
     pub fn cav_input_seek(input: *mut CavInput, target_us: i64) -> c_int;

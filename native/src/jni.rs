@@ -15,7 +15,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use crate::net::{HttpClient, NetConfig};
+use crate::net::{FetchResponse, HttpClient, NetConfig};
 use crate::session::{Descriptor, Session};
 
 type Env = *mut c_void;
@@ -24,6 +24,26 @@ type Class = *mut c_void;
 static SESSIONS: OnceLock<Mutex<HashMap<i64, Session>>> = OnceLock::new();
 static NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 static CLIENT: Mutex<Option<(NetConfig, Arc<HttpClient>)>> = Mutex::new(None);
+static RESPONSES: OnceLock<Mutex<HashMap<i64, FetchResponse>>> = OnceLock::new();
+
+/// Largest API response the resolvers may read (a YouTube watch page is about 1–2 MiB).
+const MAX_FETCH_BYTES: u64 = 8 * 1024 * 1024;
+
+fn responses() -> MutexGuard<'static, HashMap<i64, FetchResponse>> {
+    RESPONSES.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|p| p.into_inner())
+}
+
+#[derive(serde::Deserialize)]
+struct FetchRequest {
+    method: String,
+    url: String,
+    #[serde(default)]
+    headers: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    net: NetConfig,
+}
 
 fn sessions() -> MutexGuard<'static, HashMap<i64, Session>> {
     SESSIONS.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|p| p.into_inner())
@@ -254,5 +274,98 @@ pub extern "system" fn Java_org_sawiq_collins_client_media_NativeMedia_close(_en
         if let Some(session) = session {
             session.close();
         }
+    });
+}
+
+/// Performs one blocking HTTP request described by UTF-8 JSON
+/// (`{method, url, headers, body?, net}`). Returns a response handle, or 0 with a message in `err`.
+/// Read it with httpStatus/httpBodyLength/httpBodyCopy and release it with httpFree.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_sawiq_collins_client_media_NativeMedia_httpFetch(
+    _env: Env, _class: Class, json: i64, json_len: i32, err: i64, err_capacity: i32,
+) -> i64 {
+    guarded(0, || {
+        if json == 0 || json_len <= 0 {
+            return 0;
+        }
+        // SAFETY: Java passes `json_len` readable bytes at `json`.
+        let bytes = unsafe { std::slice::from_raw_parts(json as *const u8, json_len as usize) };
+        let request: FetchRequest = match serde_json::from_slice(bytes) {
+            Ok(request) => request,
+            Err(e) => {
+                write_text(&format!("bad request: {e}"), err, err_capacity);
+                return 0;
+            }
+        };
+        let client = match client_for(&request.net) {
+            Ok(client) => client,
+            Err(message) => {
+                write_text(&message, err, err_capacity);
+                return 0;
+            }
+        };
+        let headers: Vec<(String, String)> = request.headers.into_iter().collect();
+        match client.fetch(&request.method, &request.url, &headers, request.body.as_deref().map(str::as_bytes), MAX_FETCH_BYTES) {
+            Ok(response) => {
+                let handle = NEXT_HANDLE.fetch_add(1, Ordering::Relaxed);
+                responses().insert(handle, response);
+                handle
+            }
+            Err(e) => {
+                write_text(&e.to_string(), err, err_capacity);
+                0
+            }
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_sawiq_collins_client_media_NativeMedia_httpStatus(_env: Env, _class: Class, handle: i64) -> i32 {
+    guarded(-1, || responses().get(&handle).map_or(-1, |r| r.status as i32))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_sawiq_collins_client_media_NativeMedia_httpBodyLength(_env: Env, _class: Class, handle: i64) -> i32 {
+    guarded(-1, || responses().get(&handle).map_or(-1, |r| r.body.len() as i32))
+}
+
+/// Copies the body (up to `capacity` bytes); returns bytes copied.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_sawiq_collins_client_media_NativeMedia_httpBodyCopy(
+    _env: Env, _class: Class, handle: i64, dst: i64, capacity: i32,
+) -> i32 {
+    guarded(-1, || {
+        let responses = responses();
+        let Some(response) = responses.get(&handle) else { return -1 };
+        if dst == 0 || capacity <= 0 {
+            return 0;
+        }
+        let len = response.body.len().min(capacity as usize);
+        // SAFETY: Java passes `capacity` writable bytes at `dst`.
+        unsafe { std::ptr::copy_nonoverlapping(response.body.as_ptr(), dst as *mut u8, len) };
+        len as i32
+    })
+}
+
+/// Writes the final URL after redirects; returns its length.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_sawiq_collins_client_media_NativeMedia_httpFinalUrl(
+    _env: Env, _class: Class, handle: i64, dst: i64, capacity: i32,
+) -> i32 {
+    guarded(-1, || responses().get(&handle).map_or(-1, |r| write_text(&r.final_url, dst, capacity)))
+}
+
+/// Writes the Content-Type header; returns its length.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_sawiq_collins_client_media_NativeMedia_httpContentType(
+    _env: Env, _class: Class, handle: i64, dst: i64, capacity: i32,
+) -> i32 {
+    guarded(-1, || responses().get(&handle).map_or(-1, |r| write_text(&r.content_type, dst, capacity)))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_sawiq_collins_client_media_NativeMedia_httpFree(_env: Env, _class: Class, handle: i64) {
+    guarded((), || {
+        responses().remove(&handle);
     });
 }

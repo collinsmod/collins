@@ -11,6 +11,9 @@ pub struct TrackSource {
     pub url: String,
     #[serde(default)]
     pub headers: BTreeMap<String, String>,
+    /// Demuxer hint such as `hls`, for URLs without a telling extension.
+    #[serde(default)]
+    pub format: Option<String>,
 }
 
 impl TrackSource {

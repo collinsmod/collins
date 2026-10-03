@@ -76,8 +76,11 @@ typedef struct cav_frame_info {
 void cav_init(void);
 const char *cav_version(void);
 
-/* io must outlive the input. err receives a message on failure. */
-int cav_input_open(const cav_io *io, const char *url, cav_input **out, char *err, int err_len);
+/*
+ * io must outlive the input. format_name forces a demuxer ("hls") when the caller knows the format; NULL lets
+ * libav probe. err receives a message on failure.
+ */
+int cav_input_open(const cav_io *io, const char *url, const char *format_name, cav_input **out, char *err, int err_len);
 void cav_input_info(const cav_input *in, cav_stream_info *info);
 /* Reads the next packet of any stream. On CAV_OK *out owns a packet to free with cav_packet_free. */
 int cav_input_read(cav_input *in, cav_packet **out);
