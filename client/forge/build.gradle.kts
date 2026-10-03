@@ -43,15 +43,21 @@ sourceSets.main {
     for (seam in mc.filterKeys { it.startsWith("compat.") }.values) {
         java.srcDir(mcShared.dir("$seam/java"))
         java.srcDir(layout.projectDirectory.dir("src/$seam/java"))
+        resources.srcDir(layout.projectDirectory.dir("src/$seam/resources"))
     }
     resources.srcDir(mcShared.dir("main/resources"))
 }
+
+// 26.x renders screens through a mixin (see src/r_26_1); Forge finds mixin configs in the jar manifest, and in
+// dev runs through --mixin.config. Older versions have none.
+val mixinConfig: String? = mc["forge.mixins"]
 
 minecraft {
     mappings("official", mc.getValue("minecraft"))
     runs {
         configureEach {
             workingDir = layout.projectDirectory.dir("run")
+            mixinConfig?.let { args("--mixin.config", it) }
         }
         register("client") {
             // `-Pcollins.devServer=host:port` joins that server right away.
@@ -60,6 +66,7 @@ minecraft {
             }
         }
         register("server") {
+            workingDir = layout.projectDirectory.dir("run-server")
             args("--nogui")
         }
     }
@@ -118,4 +125,5 @@ tasks.withType<Jar>().matching { it.name == "jar" || it.name == "jarJar" }.confi
         exclude("META-INF/MANIFEST.MF")
     }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    mixinConfig?.let { manifest.attributes("MixinConfigs" to it) }
 }
