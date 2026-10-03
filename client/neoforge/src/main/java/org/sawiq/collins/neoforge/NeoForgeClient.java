@@ -1,6 +1,7 @@
 package org.sawiq.collins.neoforge;
 
 import java.nio.file.Path;
+import net.neoforged.fml.ModList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.commands.CommandSourceStack;
@@ -16,7 +17,6 @@ import net.neoforged.neoforge.common.NeoForge;
 import org.sawiq.collins.mc.CollinsClient;
 import org.sawiq.collins.mc.LoaderBridge;
 import org.sawiq.collins.mc.compat.CollinsPayload;
-import org.sawiq.collins.mc.compat.McCompat;
 import org.sawiq.collins.mc.local.LocalCommands;
 
 /** Client half: wires NeoForge events to the shared {@link CollinsClient}. */
@@ -80,7 +80,8 @@ final class NeoForgeClient {
 
         @Override
         public String minecraftVersion() {
-            return McCompat.gameVersion();
+            return ModList.get().getModContainerById("minecraft")
+                    .map(c -> c.getModInfo().getVersion().toString()).orElse("unknown");
         }
 
         @Override

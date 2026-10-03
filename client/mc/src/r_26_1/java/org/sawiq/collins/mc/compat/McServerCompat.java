@@ -4,7 +4,6 @@ import com.mojang.authlib.GameProfile;
 import java.nio.file.Path;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.level.storage.LevelResource;
@@ -24,8 +23,8 @@ public final class McServerCompat {
         return source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
     }
 
-    public static String dimensionId(ServerLevel level) {
-        return level.dimension().identifier().toString();
+    public static String dimensionId(ServerPlayer player) {
+        return player.level().dimension().identifier().toString();
     }
 
     public static String language(ServerPlayer player) {

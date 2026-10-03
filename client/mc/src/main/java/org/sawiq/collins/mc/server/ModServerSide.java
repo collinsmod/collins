@@ -154,7 +154,7 @@ public final class ModServerSide {
 
         @Override
         public String dimension() {
-            return McServerCompat.dimensionId(player.level());
+            return McServerCompat.dimensionId(player);
         }
 
         @Override
@@ -202,7 +202,7 @@ public final class ModServerSide {
                 return Optional.empty();
             }
             Vec3 at = source.getPosition();
-            return Optional.of(new Location(McServerCompat.dimensionId(source.getLevel()), at.x, at.y, at.z));
+            return Optional.of(new Location(McServerCompat.dimensionId(player), at.x, at.y, at.z));
         }
 
         @Override

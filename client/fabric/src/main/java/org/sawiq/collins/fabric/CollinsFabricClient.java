@@ -62,7 +62,8 @@ public final class CollinsFabricClient implements ClientModInitializer {
 
         @Override
         public String minecraftVersion() {
-            return McCompat.gameVersion();
+            return FabricLoader.getInstance().getModContainer("minecraft")
+                    .map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("unknown");
         }
 
         @Override

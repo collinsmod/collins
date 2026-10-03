@@ -1,6 +1,5 @@
 package org.sawiq.collins.mc.compat;
 
-import net.minecraft.SharedConstants;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -59,10 +58,5 @@ public final class McCompat {
     /** A player's name from their game profile. */
     public static String profileName(GameProfile profile) {
         return profile.getName();
-    }
-
-    /** The running Minecraft version, for example {@code 1.21.8}. */
-    public static String gameVersion() {
-        return SharedConstants.getCurrentVersion().name();
     }
 }

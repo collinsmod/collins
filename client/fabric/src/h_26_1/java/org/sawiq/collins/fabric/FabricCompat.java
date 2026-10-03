@@ -6,7 +6,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.fabricmc.fabric.api.client.networking.v1.ServerboundPlayChannelEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
 import org.sawiq.collins.mc.compat.CollinsPayload;
-import org.sawiq.collins.protocol.ProtocolVersion;
 
 /** Fabric API calls whose names changed between versions (26.1+). */
 final class FabricCompat {
@@ -16,7 +15,7 @@ final class FabricCompat {
 
     static void registerPayloadTypes() {
         PayloadTypeRegistry.serverboundPlay().register(CollinsPayload.TYPE, CollinsPayload.CODEC);
-        PayloadTypeRegistry.clientboundPlay().registerLarge(CollinsPayload.TYPE, CollinsPayload.CODEC, ProtocolVersion.MAX_CLIENTBOUND_BYTES);
+        PayloadTypeRegistry.clientboundPlay().register(CollinsPayload.TYPE, CollinsPayload.CODEC);
     }
 
     /** Runs {@code action} when the server announces the Collins channel. */
