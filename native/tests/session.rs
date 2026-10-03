@@ -125,6 +125,26 @@ fn starts_at_the_requested_position() {
 }
 
 #[test]
+fn starting_past_the_end_shows_the_last_frame_and_ends() {
+    let Some(path) = clip() else { return eprintln!("ffmpeg not available, skipping") };
+    let session = start(&path, serde_json::json!({ "startUs": 60_000_000 }));
+    let started = Instant::now();
+    let mut last_pts = None;
+    while session.state() != STATE_ENDED {
+        assert!(started.elapsed() < Duration::from_secs(10), "stuck in state {}", session.state());
+        assert_ne!(session.state(), STATE_FAILED, "failed: {}", session.error());
+        if let Some(frame) = session.acquire_frame(i64::MAX) {
+            last_pts = Some(frame.pts_us);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let last_pts = last_pts.expect("the final frame is shown");
+    assert!(last_pts >= 3_800_000, "last frame at {last_pts}");
+    assert!(session.info().duration_us > 0);
+    session.close();
+}
+
+#[test]
 fn missing_file_fails_cleanly() {
     let session = start(Path::new("C:/definitely/missing.webm"), serde_json::json!({}));
     let started = Instant::now();

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use super::descriptor::{HwDecode, RgbaOutput, TrackSource};
 use super::{Descriptor, SessionInfo, Shared, TaggedFrame, VideoItem, STATE_FAILED};
-use crate::media::av::{AudioDecoder, Input, MediaError, Step, VideoDecoder};
+use crate::media::av::{AudioDecoder, Frame, Input, MediaError, Step, VideoDecoder};
 use crate::media::hw;
 use crate::media::io::IoContext;
 use crate::net::{HttpClient, redact};
@@ -192,6 +192,8 @@ fn read_loop(shared: &Shared, input: &mut Input, video_stream: Option<i32>, audi
                 }
                 at_end = true;
                 shared.readers_at_end.fetch_add(1, Ordering::SeqCst);
+                // Starting past the end yields no samples; without this an audio-only session never leaves OPENING.
+                shared.mark_ready_if_audio_only();
             }
             Err(MediaError::Interrupted) => return,
             Err(e) => return shared.fail(e.to_string()),
@@ -229,8 +231,18 @@ fn trim_before(samples: &[i16], pts: Option<i64>, target_us: i64, channels: usiz
     (&samples[skip..], Some(target_us))
 }
 
+/// What the video thread remembers about the current generation.
+#[derive(Default)]
+struct VideoProgress {
+    /// Whether any frame of this generation reached the queue.
+    shown: bool,
+    /// The newest frame dropped for lying before the seek target; shown at the end when nothing else was.
+    last_skipped: Option<Frame>,
+}
+
 fn run_video(shared: Arc<Shared>, mut decoder: VideoDecoder, rgba: Option<RgbaOutput>) {
     let mut decoder_generation = 0;
+    let mut progress = VideoProgress::default();
     while let Some(item) = shared.video_packets.pop(&shared.stop) {
         let current = shared.generation.load(Ordering::SeqCst);
         let (packet, generation) = match item {
@@ -243,14 +255,19 @@ fn run_video(shared: Arc<Shared>, mut decoder: VideoDecoder, rgba: Option<RgbaOu
         if generation != decoder_generation {
             decoder.flush();
             decoder_generation = generation;
+            progress = VideoProgress::default();
         }
         let result = match packet.as_ref() {
-            Some(packet) => send_packet(&shared, &mut decoder, packet, generation, rgba),
-            None => decoder.send(None).map(|_| ()).and_then(|_| receive_frames(&shared, &mut decoder, generation, rgba)),
+            Some(packet) => send_packet(&shared, &mut decoder, packet, generation, rgba, &mut progress),
+            None => decoder.send(None).map(|_| ())
+                .and_then(|_| receive_frames(&shared, &mut decoder, generation, rgba, &mut progress))
+                .and_then(|_| show_last_skipped(&shared, &mut decoder, generation, rgba, &mut progress)),
         };
         match result {
             Ok(()) if packet.is_none() => {
                 shared.video_ended_generation.store(generation, Ordering::SeqCst);
+                // Starting past the end decodes nothing new; report the session as open so it can show as ended.
+                shared.mark_ready();
                 // A drained decoder must be flushed before it accepts packets again.
                 decoder.flush();
                 decoder_generation = u64::MAX;
@@ -265,20 +282,21 @@ fn run_video(shared: Arc<Shared>, mut decoder: VideoDecoder, rgba: Option<RgbaOu
 }
 
 fn send_packet(shared: &Shared, decoder: &mut VideoDecoder, packet: &crate::media::av::Packet, generation: u64,
-               rgba: Option<RgbaOutput>) -> Result<(), MediaError> {
+               rgba: Option<RgbaOutput>, progress: &mut VideoProgress) -> Result<(), MediaError> {
     loop {
         if decoder.send(Some(packet))? {
-            return receive_frames(shared, decoder, generation, rgba);
+            return receive_frames(shared, decoder, generation, rgba, progress);
         }
         // The decoder is full: take frames out, then retry the same packet.
-        receive_frames(shared, decoder, generation, rgba)?;
+        receive_frames(shared, decoder, generation, rgba, progress)?;
         if shared.is_stopped() {
             return Ok(());
         }
     }
 }
 
-fn receive_frames(shared: &Shared, decoder: &mut VideoDecoder, generation: u64, rgba: Option<RgbaOutput>) -> Result<(), MediaError> {
+fn receive_frames(shared: &Shared, decoder: &mut VideoDecoder, generation: u64, rgba: Option<RgbaOutput>,
+                  progress: &mut VideoProgress) -> Result<(), MediaError> {
     loop {
         match decoder.receive()? {
             Step::Item(frame) => {
@@ -286,27 +304,50 @@ fn receive_frames(shared: &Shared, decoder: &mut VideoDecoder, generation: u64, 
                 if shared.generation.load(Ordering::SeqCst) != generation {
                     continue;
                 }
-                let pts_us = frame.pts_us();
-                if pts_us.is_some_and(|pts| pts < shared.seek_target_us.load(Ordering::SeqCst)) {
+                if frame.pts_us().is_some_and(|pts| pts < shared.seek_target_us.load(Ordering::SeqCst)) {
+                    progress.last_skipped = Some(frame);
                     continue;
                 }
-                let frame = match rgba {
-                    Some(output) => {
-                        let info = frame.info();
-                        let (width, height) = output.fit(info.width, info.height);
-                        decoder.to_rgba(&frame, width, height)?
-                    }
-                    None => frame,
-                };
-                let tagged = TaggedFrame { frame, generation, pts_us };
-                if shared.frames.push(tagged, &shared.stop).is_err() {
+                progress.last_skipped = None;
+                if !push_frame(shared, decoder, frame, generation, rgba)? {
                     return Ok(());
                 }
-                shared.mark_ready();
+                progress.shown = true;
             }
             Step::Again | Step::Eof => return Ok(()),
         }
     }
+}
+
+/// A seek past the last frame would otherwise leave the screen empty; show the final picture instead.
+fn show_last_skipped(shared: &Shared, decoder: &mut VideoDecoder, generation: u64, rgba: Option<RgbaOutput>,
+                     progress: &mut VideoProgress) -> Result<(), MediaError> {
+    if progress.shown {
+        return Ok(());
+    }
+    if let Some(frame) = progress.last_skipped.take() {
+        progress.shown = push_frame(shared, decoder, frame, generation, rgba)?;
+    }
+    Ok(())
+}
+
+/// Converts if needed and queues one frame; false when the session stopped while waiting for room.
+fn push_frame(shared: &Shared, decoder: &mut VideoDecoder, frame: Frame, generation: u64, rgba: Option<RgbaOutput>)
+              -> Result<bool, MediaError> {
+    let pts_us = frame.pts_us();
+    let frame = match rgba {
+        Some(output) => {
+            let info = frame.info();
+            let (width, height) = output.fit(info.width, info.height);
+            decoder.to_rgba(&frame, width, height)?
+        }
+        None => frame,
+    };
+    if shared.frames.push(TaggedFrame { frame, generation, pts_us }, &shared.stop).is_err() {
+        return Ok(false);
+    }
+    shared.mark_ready();
+    Ok(true)
 }
 
 impl Shared {

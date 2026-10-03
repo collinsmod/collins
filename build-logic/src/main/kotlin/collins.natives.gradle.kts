@@ -26,6 +26,10 @@ val bundleNatives = tasks.register("bundleNatives") {
     inputs.files(nativeRoot.dir("target/release").asFileTree.matching { include("*collins_media.*") })
     if (distribution.isPresent) {
         inputs.dir(distribution.get())
+    } else {
+        // cargo writes target/release through a hard link from target/release/deps, which Gradle's file
+        // watcher does not notice, so a rebuilt engine would look unchanged. Copying it is cheap.
+        outputs.upToDateWhen { false }
     }
     outputs.dir(generated)
     doLast {
