@@ -77,16 +77,20 @@ public final class ServerboundPackets {
         }
     }
 
-    /** The first client to open new media tells the server how long it is; {@code epoch} ties it to that media. */
-    public record ReportDuration(ScreenId screen, int epoch, long durationMs) implements Packet {
+    /**
+     * The first client to open media tells the server how long it is. The URL ties the report to the media it
+     * measured, so a late report for media that was replaced meanwhile is ignored.
+     */
+    public record ReportDuration(ScreenId screen, String mediaUrl, long durationMs) implements Packet {
 
         public void write(WireWriter out) {
             ModelCodecs.writeScreenId(out, screen);
-            out.writeVarInt(epoch).writeVarLong(durationMs);
+            out.writeString(mediaUrl, org.sawiq.collins.domain.media.MediaUrlPolicy.MAX_URL_LENGTH).writeVarLong(durationMs);
         }
 
         public static ReportDuration read(WireReader in) {
-            return new ReportDuration(ModelCodecs.readScreenId(in), in.readVarInt(), in.readNonNegativeVarLong());
+            return new ReportDuration(ModelCodecs.readScreenId(in),
+                    in.readString(org.sawiq.collins.domain.media.MediaUrlPolicy.MAX_URL_LENGTH), in.readNonNegativeVarLong());
         }
     }
 

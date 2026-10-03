@@ -59,7 +59,7 @@ class PacketCodecTest {
                 new ServerboundPackets.PerformAction(8, id, 5, new ScreenAction.Seek(90_000)),
                 new ServerboundPackets.PerformAction(9, id, 5, new ScreenAction.PlaylistMove(3, 1)),
                 new ServerboundPackets.PerformAction(10, id, 5, new ScreenAction.SetMedia(MediaRef.of("https://vk.com/video-1_2"))),
-                new ServerboundPackets.ReportDuration(id, 2, 360_000),
+                new ServerboundPackets.ReportDuration(id, "https://example.com/a.mp4", 360_000),
                 new ServerboundPackets.RequestShare(11, id, MediaRef.of("https://rutube.ru/video/0123456789abcdef0123456789abcdef/")),
                 new ServerboundPackets.AnswerShare(UUID.randomUUID(), true),
                 new ServerboundPackets.RequestResync());
