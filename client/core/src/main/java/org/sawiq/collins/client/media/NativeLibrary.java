@@ -83,7 +83,7 @@ public final class NativeLibrary {
         }
         String base = "/natives/" + platform + "/";
         String manifest;
-        try (InputStream in = NativeLibrary.class.getResourceAsStream(base + MANIFEST)) {
+        try (InputStream in = openBundled(base + MANIFEST)) {
             if (in == null) {
                 throw new IOException("no natives bundled for " + platform);
             }
@@ -125,9 +125,23 @@ public final class NativeLibrary {
         return entries;
     }
 
+    /**
+     * Opens a resource bundled with the mod. In a released jar it sits next to this class; in loader dev runs this
+     * class may live in its own module that cannot see the mod's resources, so the context class loader is asked
+     * as well.
+     */
+    private static InputStream openBundled(String absolutePath) {
+        InputStream in = NativeLibrary.class.getResourceAsStream(absolutePath);
+        ClassLoader context = Thread.currentThread().getContextClassLoader();
+        if (in == null && context != null) {
+            in = context.getResourceAsStream(absolutePath.substring(1));
+        }
+        return in;
+    }
+
     private static void extract(String resource, Path file, String expectedSha256) throws IOException {
         Path temp = file.resolveSibling(file.getFileName() + ".tmp");
-        try (InputStream in = NativeLibrary.class.getResourceAsStream(resource)) {
+        try (InputStream in = openBundled(resource)) {
             if (in == null) {
                 throw new IOException("missing bundled native " + resource);
             }

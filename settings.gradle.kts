@@ -2,11 +2,14 @@ pluginManagement {
     includeBuild("build-logic")
     val loomVersion = "1.18.2"
     val modDevVersion = "2.0.147"
+    val forgeGradleVersion = "7.0.40"
     resolutionStrategy {
         eachPlugin {
             when (requested.id.id) {
                 "net.fabricmc.fabric-loom", "net.fabricmc.fabric-loom-remap" -> useVersion(loomVersion)
                 "net.neoforged.moddev" -> useVersion(modDevVersion)
+                "net.minecraftforge.gradle" -> useVersion(forgeGradleVersion)
+                "net.minecraftforge.jarjar" -> useVersion("0.2.3")
             }
         }
     }
@@ -19,6 +22,11 @@ pluginManagement {
         maven("https://maven.neoforged.net/releases")
         maven("https://maven.minecraftforge.net/")
     }
+}
+
+// ForgeGradle's dev launcher asks for a Java 8 toolchain; let Gradle download one where none is installed.
+plugins {
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 
 dependencyResolutionManagement {

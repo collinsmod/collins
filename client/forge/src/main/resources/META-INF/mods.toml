@@ -1,0 +1,28 @@
+modLoader = "javafml"
+loaderVersion = "[61,)"
+license = "GPL-3.0-only"
+issueTrackerURL = "https://github.com/imsawiq/collins/issues"
+
+[[mods]]
+modId = "collins"
+version = "${version}"
+displayName = "Collins"
+logoFile = "assets/collins/icon.png"
+authors = "sawiq_, Zorsh, EssciZ"
+description = '''
+Video screens for Minecraft: stream YouTube, VK Video, RuTube, Twitch and direct links in-game, synchronized for everyone.
+'''
+
+[[dependencies.collins]]
+modId = "forge"
+mandatory = true
+versionRange = "[61,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.collins]]
+modId = "minecraft"
+mandatory = true
+versionRange = "${minecraftRange}"
+ordering = "NONE"
+side = "BOTH"
