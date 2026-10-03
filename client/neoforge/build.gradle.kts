@@ -39,8 +39,11 @@ tasks.withType<JavaCompile>().configureEach {
 val mcShared = rootProject.layout.projectDirectory.dir("client/mc/src")
 sourceSets.main {
     java.srcDir(mcShared.dir("main/java"))
-    java.srcDir(mcShared.dir("${mc.getValue("compat.render")}/java"))
-    java.srcDir(layout.projectDirectory.dir("src/${mc.getValue("compat.render")}/java"))
+    // Every compat.* seam (render, gui, ...) adds its epoch folder, shared and loader-specific.
+    for (seam in mc.filterKeys { it.startsWith("compat.") }.values) {
+        java.srcDir(mcShared.dir("$seam/java"))
+        java.srcDir(layout.projectDirectory.dir("src/$seam/java"))
+    }
     resources.srcDir(mcShared.dir("main/resources"))
 }
 

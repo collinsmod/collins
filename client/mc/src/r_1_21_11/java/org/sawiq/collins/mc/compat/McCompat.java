@@ -2,7 +2,6 @@ package org.sawiq.collins.mc.compat;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -53,19 +52,5 @@ public final class McCompat {
             raw = "unknown";
         }
         return raw.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9._-]", "_");
-    }
-
-    /** The screen on top, or {@code null} while playing. */
-    public static Screen currentScreen() {
-        return Minecraft.getInstance().screen;
-    }
-
-    public static void setScreen(Screen screen) {
-        Minecraft.getInstance().setScreen(screen);
-    }
-
-    /** Adds a client-side line to the chat window. */
-    public static void showInChat(Component message) {
-        Minecraft.getInstance().gui.getChat().addMessage(message);
     }
 }

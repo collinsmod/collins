@@ -20,6 +20,7 @@ import org.sawiq.collins.domain.screen.Screen;
 import org.sawiq.collins.domain.screen.ScreenBounds;
 import org.sawiq.collins.mc.ClientConfig;
 import org.sawiq.collins.mc.CollinsClient;
+import org.sawiq.collins.mc.compat.GuiAccess;
 import org.sawiq.collins.mc.compat.McCompat;
 import org.sawiq.collins.mc.ui.EditorScreen;
 import org.sawiq.collins.protocol.action.ScreenAction;
@@ -188,7 +189,7 @@ public final class LocalCommands<S> {
     private int edit(Screen screen) {
         Minecraft minecraft = Minecraft.getInstance();
         client.localScreens().ifPresent(local ->
-                minecraft.execute(() -> McCompat.setScreen(EditorScreen.forPersonal(local, ScreenState.of(screen)))));
+                minecraft.execute(() -> GuiAccess.setScreen(EditorScreen.forPersonal(local, ScreenState.of(screen)))));
         return 1;
     }
 

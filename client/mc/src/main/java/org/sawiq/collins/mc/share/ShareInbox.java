@@ -9,6 +9,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import org.sawiq.collins.client.net.ClientConnection;
 import org.sawiq.collins.domain.media.MediaUrlPolicy;
+import org.sawiq.collins.mc.compat.GuiAccess;
 import org.sawiq.collins.mc.compat.McCompat;
 import org.sawiq.collins.protocol.packet.clientbound.ClientboundPackets;
 
@@ -46,7 +47,7 @@ public final class ShareInbox {
                 "/collinsc share decline " + id, ChatFormatting.RED);
         Component line = Component.translatable("collins.share.request", request.requesterName(), hostOf(request.media().url()),
                 request.screenName()).copy().append(" ").append(approve).append(" ").append(decline);
-        McCompat.showInChat(line);
+        GuiAccess.showInChat(line);
     }
 
     public void onClosed(UUID shareId) {

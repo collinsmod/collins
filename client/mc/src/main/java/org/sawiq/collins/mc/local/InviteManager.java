@@ -16,6 +16,7 @@ import org.sawiq.collins.client.invite.InviteCodec;
 import org.sawiq.collins.domain.media.MediaRef;
 import org.sawiq.collins.domain.media.MediaUrlPolicy;
 import org.sawiq.collins.domain.screen.Screen;
+import org.sawiq.collins.mc.compat.GuiAccess;
 import org.sawiq.collins.mc.compat.McCompat;
 import org.sawiq.collins.protocol.action.ScreenAction;
 import org.sawiq.collins.protocol.model.ScreenState;
@@ -127,9 +128,9 @@ public final class InviteManager {
         Component who = sender.isEmpty() ? Component.translatable("collins.invite.someone") : Component.literal(sender);
         Component line = Component.translatable("collins.invite.prompt", who, mediaHost).copy()
                 .append(" ").append(watch).append(" ").append(ignore);
-        McCompat.showInChat(line);
+        GuiAccess.showInChat(line);
         if (!isKnownHost(mediaHost)) {
-            McCompat.showInChat(Component.translatable("collins.invite.ip_warning", mediaHost).copy().withStyle(ChatFormatting.GOLD));
+            GuiAccess.showInChat(Component.translatable("collins.invite.ip_warning", mediaHost).copy().withStyle(ChatFormatting.GOLD));
         }
     }
 

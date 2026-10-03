@@ -23,6 +23,7 @@ import org.sawiq.collins.domain.screen.ScreenId;
 import org.sawiq.collins.mc.audio.AudioPump;
 import org.sawiq.collins.mc.local.InviteManager;
 import org.sawiq.collins.mc.local.LocalScreens;
+import org.sawiq.collins.mc.compat.GuiAccess;
 import org.sawiq.collins.mc.compat.McCompat;
 import org.sawiq.collins.mc.compat.WorldCanvas;
 import org.sawiq.collins.mc.playback.PlaybackManager;
@@ -168,7 +169,7 @@ public final class CollinsClient {
             @Override
             public void onNotice(String key, List<String> args) {
                 Minecraft minecraft = Minecraft.getInstance();
-                minecraft.execute(() -> McCompat.showInChat(
+                minecraft.execute(() -> GuiAccess.showInChat(
                         net.minecraft.network.chat.Component.translatable(key, args.toArray())));
             }
 
@@ -271,7 +272,7 @@ public final class CollinsClient {
     public void beforeTick() {
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
-        if (playback == null || connection == null || player == null || !player.isShiftKeyDown() || McCompat.currentScreen() != null) {
+        if (playback == null || connection == null || player == null || !player.isShiftKeyDown() || GuiAccess.currentScreen() != null) {
             return;
         }
         Optional<ScreenPlayer> target = pick(player, minecraft.hitResult);
@@ -303,13 +304,13 @@ public final class CollinsClient {
         }
         Minecraft minecraft = Minecraft.getInstance();
         if (localScreens != null && localScreens.contains(screen)) {
-            localScreens.find(screen).ifPresent(local -> McCompat.setScreen(
+            localScreens.find(screen).ifPresent(local -> GuiAccess.setScreen(
                     EditorScreen.forPersonal(localScreens, ScreenState.of(local))));
             return;
         }
         connection.openEditor(screen).thenAccept(opened -> minecraft.execute(() -> {
             if (connection != null) {
-                McCompat.setScreen(EditorScreen.forServer(connection, opened));
+                GuiAccess.setScreen(EditorScreen.forServer(connection, opened));
             }
         }));
     }

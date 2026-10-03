@@ -12,8 +12,8 @@ import org.sawiq.collins.domain.playback.PlaybackMode;
 import org.sawiq.collins.domain.screen.FitMode;
 import org.sawiq.collins.domain.screen.ScreenSettings;
 import org.sawiq.collins.mc.CollinsClient;
+import org.sawiq.collins.mc.compat.GuiAccess;
 import org.sawiq.collins.mc.compat.CollinsScreen;
-import org.sawiq.collins.mc.compat.McCompat;
 import org.sawiq.collins.mc.compat.UiCanvas;
 import org.sawiq.collins.mc.local.LocalScreens;
 import org.sawiq.collins.mc.playback.ScreenPlayer;
@@ -234,7 +234,7 @@ public final class EditorScreen extends CollinsScreen {
     }
 
     private void confirmDelete() {
-        McCompat.setScreen(new ConfirmDeleteScreen(this, state.name(), () -> perform(new ScreenAction.Delete())));
+        GuiAccess.setScreen(new ConfirmDeleteScreen(this, state.name(), () -> perform(new ScreenAction.Delete())));
     }
 
     private void perform(ScreenAction action) {
