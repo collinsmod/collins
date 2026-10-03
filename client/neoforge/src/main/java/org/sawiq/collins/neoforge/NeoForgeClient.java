@@ -1,7 +1,6 @@
 package org.sawiq.collins.neoforge;
 
 import java.nio.file.Path;
-import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.commands.CommandSourceStack;
@@ -17,6 +16,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import org.sawiq.collins.mc.CollinsClient;
 import org.sawiq.collins.mc.LoaderBridge;
 import org.sawiq.collins.mc.compat.CollinsPayload;
+import org.sawiq.collins.mc.compat.McCompat;
 import org.sawiq.collins.mc.local.LocalCommands;
 
 /** Client half: wires NeoForge events to the shared {@link CollinsClient}. */
@@ -32,7 +32,10 @@ final class NeoForgeClient {
                 event.register(CollinsPayload.TYPE, (payload, context) -> client.onPayload(payload.data())));
 
         IEventBus bus = NeoForge.EVENT_BUS;
-        bus.addListener((ClientPlayerNetworkEvent.LoggingIn event) -> client.onJoin());
+        bus.addListener((ClientPlayerNetworkEvent.LoggingIn event) -> {
+            NeoForgeCompat.announceChannel();
+            client.onJoin();
+        });
         bus.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> client.onDisconnect());
         bus.addListener((ClientTickEvent.Pre event) -> client.beforeTick());
         bus.addListener((ClientTickEvent.Post event) -> client.tick());
@@ -77,7 +80,7 @@ final class NeoForgeClient {
 
         @Override
         public String minecraftVersion() {
-            return SharedConstants.getCurrentVersion().name();
+            return McCompat.gameVersion();
         }
 
         @Override

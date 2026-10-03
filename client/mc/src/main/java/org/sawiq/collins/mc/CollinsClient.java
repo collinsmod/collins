@@ -162,10 +162,15 @@ public final class CollinsClient {
         connection.screens().addListener(playback);
         LocalPlayer self = Minecraft.getInstance().player;
         java.util.UUID selfId = self != null ? self.getUUID() : new java.util.UUID(0, 1);
-        String selfName = self != null ? self.getGameProfile().name() : "player";
+        String selfName = self != null ? McCompat.profileName(self.getGameProfile()) : "player";
         localScreens = new LocalScreens(bridge.configDirectory().resolve("collins").resolve("local-screens")
                 .resolve(McCompat.worldKey() + ".json"), selfId, selfName, playback);
         connection.addEvents(new ClientConnection.Events() {
+            @Override
+            public void onWelcome(ClientboundPackets.Welcome welcome) {
+                LOG.info("Server runs Collins {} (protocol {})", welcome.serverVersion(), welcome.protocolVersion());
+            }
+
             @Override
             public void onNotice(String key, List<String> args) {
                 Minecraft minecraft = Minecraft.getInstance();
@@ -197,6 +202,7 @@ public final class CollinsClient {
             return;
         }
         helloSent = true;
+        LOG.debug("Collins channel is open, sending hello");
         NativeLibrary.Status natives = NativeLibrary.status();
         String locale = Minecraft.getInstance().options.languageCode;
         connection.sayHello(bridge.modVersion(), bridge.loaderName(), bridge.minecraftVersion(), locale,

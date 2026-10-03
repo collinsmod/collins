@@ -1,5 +1,7 @@
 package org.sawiq.collins.mc.compat;
 
+import net.minecraft.SharedConstants;
+import com.mojang.authlib.GameProfile;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.ClickEvent;
@@ -52,5 +54,15 @@ public final class McCompat {
             raw = "unknown";
         }
         return raw.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9._-]", "_");
+    }
+
+    /** A player's name from their game profile. */
+    public static String profileName(GameProfile profile) {
+        return profile.name();
+    }
+
+    /** The running Minecraft version, for example {@code 1.21.8}. */
+    public static String gameVersion() {
+        return SharedConstants.getCurrentVersion().name();
     }
 }

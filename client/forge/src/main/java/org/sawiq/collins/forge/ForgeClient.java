@@ -2,7 +2,6 @@ package org.sawiq.collins.forge;
 
 import io.netty.buffer.Unpooled;
 import java.nio.file.Path;
-import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.commands.CommandSourceStack;
@@ -16,6 +15,7 @@ import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraftforge.network.PacketDistributor;
 import org.sawiq.collins.mc.CollinsClient;
 import org.sawiq.collins.mc.LoaderBridge;
+import org.sawiq.collins.mc.compat.McCompat;
 import org.sawiq.collins.mc.local.LocalCommands;
 
 /** Client half: wires Forge events to the shared {@link CollinsClient}. */
@@ -67,7 +67,7 @@ final class ForgeClient {
 
         @Override
         public String minecraftVersion() {
-            return SharedConstants.getCurrentVersion().name();
+            return McCompat.gameVersion();
         }
 
         @Override

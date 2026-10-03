@@ -16,8 +16,14 @@ import org.sawiq.collins.mc.server.ModServerSide;
 /** Server half on NeoForge: dedicated servers and the integrated server of single-player worlds. */
 final class NeoForgeServerSide {
 
-    private static final ModServerSide SIDE = new ModServerSide((player, packet) -> {
-        if (player.connection.hasChannel(CollinsPayload.TYPE)) {
+    private static final ModServerSide SIDE = new ModServerSide(new ModServerSide.Channel() {
+        @Override
+        public boolean isOpen(ServerPlayer player) {
+            return player.connection.hasChannel(CollinsPayload.TYPE);
+        }
+
+        @Override
+        public void send(ServerPlayer player, byte[] packet) {
             PacketDistributor.sendToPlayer(player, new CollinsPayload(packet));
         }
     });

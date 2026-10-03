@@ -86,6 +86,14 @@ dependencies {
         "com.google.protobuf:protobuf-javalite:4.35.1",
     )) {
         jarJar(library)
+        // NeoForge 1.21.8 and older only see plain libraries in dev runs when they are listed explicitly.
+        if (mc["neoforge.legacyClasspath"] == "true") {
+            "additionalRuntimeClasspath"(library)
+        }
+    }
+    if (mc["neoforge.legacyClasspath"] == "true") {
+        "additionalRuntimeClasspath"(project(":client:core"))
+        "additionalRuntimeClasspath"(project(":server:core"))
     }
 }
 

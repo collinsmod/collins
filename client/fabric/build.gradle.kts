@@ -23,7 +23,7 @@ repositories {
 // The dev server gets its own folder so its world and settings stay apart from the client's.
 extensions.configure<net.fabricmc.loom.api.LoomGradleExtensionAPI> {
     runs.named("server") {
-        runDir("run-server")
+        runDir("run-server/${mc.getValue("minecraft")}")
         programArgs("--nogui")
     }
 }

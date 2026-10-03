@@ -9,10 +9,10 @@ import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.SharedConstants;
 import org.sawiq.collins.mc.CollinsClient;
 import org.sawiq.collins.mc.LoaderBridge;
 import org.sawiq.collins.mc.compat.CollinsPayload;
+import org.sawiq.collins.mc.compat.McCompat;
 import org.sawiq.collins.mc.local.LocalCommands;
 
 /** Client entrypoint: wires Fabric events to the shared {@link CollinsClient}. */
@@ -32,7 +32,7 @@ public final class CollinsFabricClient implements ClientModInitializer {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) -> dispatcher.register(
                 new LocalCommands<FabricClientCommandSource>(client, FabricClientCommandSource::sendFeedback).build()));
         ClientReceiveMessageEvents.ALLOW_CHAT.register((message, signed, sender, params, time) ->
-                client.allowChatMessage(sender == null ? null : sender.name(), message.getString()));
+                client.allowChatMessage(sender == null ? null : McCompat.profileName(sender), message.getString()));
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> overlay || client.allowChatMessage(null, message.getString()));
     }
 
@@ -62,7 +62,7 @@ public final class CollinsFabricClient implements ClientModInitializer {
 
         @Override
         public String minecraftVersion() {
-            return SharedConstants.getCurrentVersion().name();
+            return McCompat.gameVersion();
         }
 
         @Override

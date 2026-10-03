@@ -1,5 +1,6 @@
 package org.sawiq.collins.mc.compat;
 
+import com.mojang.authlib.GameProfile;
 import java.nio.file.Path;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
@@ -34,5 +35,10 @@ public final class McServerCompat {
     /** Per-world data folder, so single-player worlds keep their own screens. */
     public static Path worldDataDirectory(MinecraftServer server) {
         return server.getWorldPath(LevelResource.ROOT).resolve("collins");
+    }
+
+    /** A player's name from their game profile. */
+    public static String profileName(GameProfile profile) {
+        return profile.name();
     }
 }

@@ -4,9 +4,9 @@ import com.mojang.brigadier.CommandDispatcher;
 import java.io.IOException;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.BiConsumer;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -36,15 +36,24 @@ public final class ModServerSide {
     private static final Logger LOG = LoggerFactory.getLogger("Collins");
     private static final int TICKS_PER_SECOND = 20;
 
-    private final BiConsumer<ServerPlayer, byte[]> sender;
+    private final Channel channel;
+    /** Players that sent us a Collins packet: their client listens on the channel even if the loader did not see it register. */
+    private final Set<UUID> speakers = ConcurrentHashMap.newKeySet();
     private final SelectionStore selections = new SelectionStore();
     private final Map<UUID, ModPlayerHandle> handles = new ConcurrentHashMap<>();
     private volatile CollinsServerRuntime runtime;
     private int ticks;
 
-    /** @param sender sends one Collins packet to a player through the loader's networking */
-    public ModServerSide(BiConsumer<ServerPlayer, byte[]> sender) {
-        this.sender = sender;
+    /** The loader's side of the Collins channel. */
+    public interface Channel {
+        /** Whether the player's client registered the Collins channel with this server. */
+        boolean isOpen(ServerPlayer player);
+
+        void send(ServerPlayer player, byte[] packet);
+    }
+
+    public ModServerSide(Channel channel) {
+        this.channel = channel;
     }
 
     public void onServerStarted(MinecraftServer server, String modVersion) {
@@ -80,6 +89,7 @@ public final class ModServerSide {
 
     public void onQuit(ServerPlayer player) {
         handles.remove(player.getUUID());
+        speakers.remove(player.getUUID());
         selections.clear(player.getUUID());
         CollinsServerRuntime current = runtime;
         if (current != null) {
@@ -96,6 +106,7 @@ public final class ModServerSide {
 
     public void onPacket(ServerPlayer player, byte[] packet) {
         CollinsServerRuntime current = runtime;
+        speakers.add(player.getUUID());
         if (current != null) {
             current.network().onPacket(handleFor(player), packet);
         }
@@ -111,14 +122,21 @@ public final class ModServerSide {
     private ModPlayerHandle handleFor(ServerPlayer player) {
         ModPlayerHandle handle = handles.get(player.getUUID());
         if (handle == null || handle.player() != player) {
-            handle = new ModPlayerHandle(player, sender);
+            handle = new ModPlayerHandle(player, this);
             handles.put(player.getUUID(), handle);
         }
         return handle;
     }
 
     /** A server player as seen by the shared network code. */
-    private record ModPlayerHandle(ServerPlayer player, BiConsumer<ServerPlayer, byte[]> sender) implements PlayerHandle {
+    private void deliver(ServerPlayer player, byte[] packet) {
+        // Some clients (NeoForge 1.21.8 and older on non-NeoForge servers) never announce their channels.
+        if (channel.isOpen(player) || speakers.contains(player.getUUID())) {
+            channel.send(player, packet);
+        }
+    }
+
+    private record ModPlayerHandle(ServerPlayer player, ModServerSide side) implements PlayerHandle {
         @Override
         public UUID id() {
             return player.getUUID();
@@ -126,7 +144,7 @@ public final class ModServerSide {
 
         @Override
         public String name() {
-            return player.getGameProfile().name();
+            return McServerCompat.profileName(player.getGameProfile());
         }
 
         @Override
@@ -156,7 +174,7 @@ public final class ModServerSide {
 
         @Override
         public void send(byte[] packet) {
-            sender.accept(player, packet);
+            side.deliver(player, packet);
         }
     }
 

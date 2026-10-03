@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.server.level.ServerPlayer;
 import org.sawiq.collins.mc.compat.CollinsPayload;
 import org.sawiq.collins.mc.server.ModServerSide;
 
@@ -16,8 +17,14 @@ final class FabricServerSide {
     }
 
     static void init() {
-        ModServerSide side = new ModServerSide((player, packet) -> {
-            if (ServerPlayNetworking.canSend(player, CollinsPayload.TYPE)) {
+        ModServerSide side = new ModServerSide(new ModServerSide.Channel() {
+            @Override
+            public boolean isOpen(ServerPlayer player) {
+                return ServerPlayNetworking.canSend(player, CollinsPayload.TYPE);
+            }
+
+            @Override
+            public void send(ServerPlayer player, byte[] packet) {
                 ServerPlayNetworking.send(player, new CollinsPayload(packet));
             }
         });
