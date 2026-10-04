@@ -24,6 +24,8 @@ out/
 .project
 .settings/
 bin/
+# ...but not the native bench, which Cargo.toml builds.
+!native/src/bin/
 
 # OS
 .DS_Store
