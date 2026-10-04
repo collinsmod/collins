@@ -1,0 +1,66 @@
+name: build
+
+on:
+  push:
+    branches: [master, v2]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: echo "matrix=$(bash .github/scripts/targets.sh)" >> "$GITHUB_OUTPUT"
+
+  # Pure modules (domain, protocol, client and server cores) with their tests, plus the Paper plugin.
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew -Pcollins.platforms=paper build
+
+  # One mod jar per Minecraft version and loader. These jars carry no native media engine (that needs the
+  # static FFmpeg builds, which are not in CI yet), so they prove the code builds, not that it plays video.
+  mods:
+    needs: targets
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    name: ${{ matrix.loader }} ${{ matrix.mc }}
+    steps:
+      - uses: actions/checkout@v4
+      # 25 runs Gradle and builds 26.x, 21 builds 1.21.x, and ForgeGradle's tooling asks for 8.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            8
+            21
+            25
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew -Pcollins.platforms=${{ matrix.loader }} -Pcollins.mc=${{ matrix.mc }} :client:${{ matrix.loader }}:build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: collins-${{ matrix.loader }}-${{ matrix.mc }}
+          path: |
+            client/${{ matrix.loader }}/build/libs/*.jar
+            !client/${{ matrix.loader }}/build/libs/*-slim.jar
+            !client/${{ matrix.loader }}/build/libs/*-sources.jar
+          if-no-files-found: error
