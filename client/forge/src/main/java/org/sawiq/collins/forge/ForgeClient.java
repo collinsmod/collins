@@ -2,7 +2,6 @@ package org.sawiq.collins.forge;
 
 import io.netty.buffer.Unpooled;
 import java.nio.file.Path;
-import net.minecraftforge.fml.ModList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.commands.CommandSourceStack;
@@ -14,6 +13,7 @@ import net.minecraftforge.client.event.SystemMessageReceivedEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraftforge.network.PacketDistributor;
+import net.minecraftforge.versions.mcp.MCPVersion;
 import org.sawiq.collins.mc.CollinsClient;
 import org.sawiq.collins.mc.LoaderBridge;
 import org.sawiq.collins.mc.local.LocalCommands;
@@ -67,8 +67,8 @@ final class ForgeClient {
 
         @Override
         public String minecraftVersion() {
-            return ModList.get().getModContainerById("minecraft")
-                    .map(c -> c.getModInfo().getVersion().toString()).orElse("unknown");
+            // ModList went fully static in Forge 26.x; MCPVersion reads the same value on every version.
+            return MCPVersion.getMCVersion();
         }
 
         @Override
