@@ -28,16 +28,18 @@ final class PaperCommandBridge implements CommandBridge<CommandSourceStack> {
 
     @Override
     public Actor actor(CommandSourceStack source) {
-        CommandSender sender = source.getSender();
-        if (sender instanceof Player player) {
-            return new SenderActor(player.getUniqueId(), player.getName(), sender);
+        Player player = player(source);
+        if (player != null) {
+            return new SenderActor(player.getUniqueId(), player.getName(), player);
         }
+        CommandSender sender = source.getSender();
         return new SenderActor(Actor.CONSOLE_ID, sender.getName(), sender);
     }
 
     @Override
     public String locale(CommandSourceStack source) {
-        if (source.getSender() instanceof Player player) {
+        Player player = player(source);
+        if (player != null) {
             Locale locale = player.locale();
             return (locale.getLanguage() + "_" + locale.getCountry()).toLowerCase(Locale.ROOT);
         }
@@ -46,16 +48,17 @@ final class PaperCommandBridge implements CommandBridge<CommandSourceStack> {
 
     @Override
     public Optional<Location> location(CommandSourceStack source) {
-        if (!(source.getSender() instanceof Player player)) {
+        if (player(source) == null) {
             return Optional.empty();
         }
-        org.bukkit.Location at = player.getLocation();
+        org.bukkit.Location at = source.getLocation();
         return Optional.of(new Location(PaperWorlds.dimensionOf(at.getWorld()), at.getX(), at.getY(), at.getZ()));
     }
 
     @Override
     public Optional<BlockPos> targetBlock(CommandSourceStack source) {
-        if (!(source.getSender() instanceof Player player)) {
+        Player player = player(source);
+        if (player == null) {
             return Optional.empty();
         }
         Block block = player.getTargetBlockExact(TARGET_REACH);
@@ -70,6 +73,14 @@ final class PaperCommandBridge implements CommandBridge<CommandSourceStack> {
     @Override
     public Optional<String> reload() {
         return reload.get();
+    }
+
+    /**
+     * The player the command runs as: the executor, so {@code /execute as <player> run collins ...} from the console
+     * or a command block acts for that player, the same as on mod servers.
+     */
+    private static Player player(CommandSourceStack source) {
+        return source.getExecutor() instanceof Player player ? player : null;
     }
 
     /** Command sender as an actor; the console passes every permission check. */
