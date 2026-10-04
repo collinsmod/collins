@@ -93,7 +93,7 @@ pub(super) fn run_main(shared: Arc<Shared>, threads: Threads, descriptor: Descri
 
     let start = shared.seek_target_us.load(Ordering::SeqCst);
     if start > 0 {
-        if let Err(e) = input.seek(start) {
+        if let Err(e) = input.seek(super::input_position(start, stream_info.duration_us)) {
             log::debug!("Initial seek failed, playing from the start: {e}");
         }
     }
@@ -140,7 +140,7 @@ fn run_audio_input(shared: Arc<Shared>, client: Arc<HttpClient>, source: TrackSo
     };
     let start = shared.seek_target_us.load(Ordering::SeqCst);
     if start > 0 {
-        let _ = input.seek(start);
+        let _ = input.seek(super::input_position(start, input.info().duration_us));
     }
     read_loop(&shared, &mut input, None, Some(index), Some(decoder));
 }
@@ -154,7 +154,8 @@ fn read_loop(shared: &Shared, input: &mut Input, video_stream: Option<i32>, audi
         let current = shared.generation.load(Ordering::SeqCst);
         if current != generation {
             generation = current;
-            if let Err(e) = input.seek(shared.seek_target_us.load(Ordering::SeqCst)) {
+            let target = shared.seek_target_us.load(Ordering::SeqCst);
+            if let Err(e) = input.seek(super::input_position(target, shared.info().duration_us)) {
                 log::debug!("Seek failed: {e}");
             }
             if let Some(decoder) = audio.as_mut() {

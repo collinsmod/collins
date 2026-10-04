@@ -107,6 +107,21 @@ impl Shared {
     }
 }
 
+/// How far before the end the input lands when asked to seek past it.
+const END_MARGIN_US: i64 = 1_000_000;
+
+/// Where the input seeks for a target. Some demuxers (HLS) fail to seek past the end and stay where they were,
+/// and since everything before the target is dropped, the session would then download and decode the whole rest
+/// of the media before showing its final picture. Seeking just before the end decodes only the last moments; the
+/// target itself is unchanged, so they are still dropped and nothing plays. An unknown duration (0) changes nothing.
+fn input_position(target_us: i64, duration_us: i64) -> i64 {
+    if duration_us > END_MARGIN_US {
+        target_us.min(duration_us - END_MARGIN_US)
+    } else {
+        target_us
+    }
+}
+
 pub struct Session {
     shared: Arc<Shared>,
     threads: Arc<Mutex<Vec<JoinHandle<()>>>>,
@@ -256,5 +271,25 @@ impl Session {
             }
             drop(self);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::input_position;
+
+    #[test]
+    fn seek_past_the_end_lands_just_before_it() {
+        assert_eq!(input_position(9_000_000_000, 634_600_000), 633_600_000);
+    }
+
+    #[test]
+    fn seek_inside_the_media_is_unchanged() {
+        assert_eq!(input_position(60_000_000, 634_600_000), 60_000_000);
+    }
+
+    #[test]
+    fn unknown_duration_keeps_the_target() {
+        assert_eq!(input_position(9_000_000_000, 0), 9_000_000_000);
     }
 }
