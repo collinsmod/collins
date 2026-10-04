@@ -9,7 +9,7 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.sawiq.collins.mc.CollinsClient;
 import org.sawiq.collins.mc.compat.WorldCanvas;
 
-/** World render hook for NeoForge on 1.21.5 - 1.21.8 (camera-based render stages). */
+/** World render hook for NeoForge on 1.21.6 - 1.21.8 (camera-based render stages). */
 final class NeoForgeWorldRender {
 
     private NeoForgeWorldRender() {

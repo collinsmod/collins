@@ -40,10 +40,14 @@ val mcShared = rootProject.layout.projectDirectory.dir("client/mc/src")
 sourceSets.main {
     java.srcDir(mcShared.dir("main/java"))
     // Every compat.* seam (render, gui, ...) adds its epoch folder, shared and loader-specific.
-    for (seam in mc.filterKeys { it.startsWith("compat.") }.values) {
+    // neoforge.hooks replaces the loader folder of compat.hooks where NeoForge broke its API on its own schedule.
+    for ((key, seam) in mc.filterKeys { it.startsWith("compat.") }) {
         java.srcDir(mcShared.dir("$seam/java"))
-        java.srcDir(layout.projectDirectory.dir("src/$seam/java"))
+        val loaderSeam = if (key == "compat.hooks") mc["neoforge.hooks"] ?: seam else seam
+        java.srcDir(layout.projectDirectory.dir("src/$loaderSeam/java"))
     }
+    // NeoForge 21.7 split client packet handling into its own event and distributor.
+    java.srcDir(layout.projectDirectory.dir("src/${mc["neoforge.network"] ?: "net_1_21_7"}/java"))
     resources.srcDir(mcShared.dir("main/resources"))
 }
 

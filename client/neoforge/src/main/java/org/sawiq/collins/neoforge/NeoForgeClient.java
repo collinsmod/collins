@@ -11,8 +11,6 @@ import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
-import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.sawiq.collins.mc.CollinsClient;
 import org.sawiq.collins.mc.LoaderBridge;
@@ -28,8 +26,7 @@ final class NeoForgeClient {
     static void init(IEventBus modBus, String version) {
         CollinsClient client = CollinsClient.init(new Bridge(version));
 
-        modBus.addListener((RegisterClientPayloadHandlersEvent event) ->
-                event.register(CollinsPayload.TYPE, (payload, context) -> client.onPayload(payload.data())));
+        NeoForgeClientNetwork.registerHandler(modBus, client::onPayload);
 
         IEventBus bus = NeoForge.EVENT_BUS;
         bus.addListener((ClientPlayerNetworkEvent.LoggingIn event) -> {
@@ -58,7 +55,7 @@ final class NeoForgeClient {
         @Override
         public void sendToServer(byte[] packet) {
             if (serverHasCollins()) {
-                ClientPacketDistributor.sendToServer(new CollinsPayload(packet));
+                NeoForgeClientNetwork.sendToServer(new CollinsPayload(packet));
             }
         }
 

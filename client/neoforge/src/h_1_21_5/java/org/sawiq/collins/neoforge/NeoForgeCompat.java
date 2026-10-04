@@ -6,7 +6,7 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.neoforged.neoforge.network.payload.MinecraftRegisterPayload;
 import org.sawiq.collins.mc.compat.CollinsPayload;
 
-/** NeoForge calls that differ between versions (1.21.5 - 1.21.8). */
+/** NeoForge calls that differ between versions (1.21.6 - 1.21.8). */
 final class NeoForgeCompat {
 
     private NeoForgeCompat() {
