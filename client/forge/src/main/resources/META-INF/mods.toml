@@ -1,5 +1,5 @@
 modLoader = "javafml"
-loaderVersion = "[61,)"
+loaderVersion = "[${forgeMajor},)"
 license = "GPL-3.0-only"
 issueTrackerURL = "https://github.com/imsawiq/collins/issues"
 
@@ -16,7 +16,7 @@ Video screens for Minecraft: stream YouTube, VK Video, RuTube, Twitch and direct
 [[dependencies.collins]]
 modId = "forge"
 mandatory = true
-versionRange = "[61,)"
+versionRange = "[${forgeMajor},)"
 ordering = "NONE"
 side = "BOTH"
 

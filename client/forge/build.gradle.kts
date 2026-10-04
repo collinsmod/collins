@@ -66,7 +66,7 @@ minecraft {
             }
         }
         register("server") {
-            workingDir = layout.projectDirectory.dir("run-server")
+            workingDir = layout.projectDirectory.dir("run-server/${mc.getValue("minecraft")}")
             args("--nogui")
         }
     }
@@ -113,6 +113,8 @@ tasks.named<ProcessResources>("processResources") {
     val props = mapOf(
         "version" to project.version.toString(),
         "minecraftRange" to mc.getValue("forge.range"),
+        // "1.21.8-58.1.22" -> "58": javafml and Forge share the major version.
+        "forgeMajor" to mc.getValue("forge").substringAfter('-').substringBefore('.'),
     )
     inputs.properties(props)
     filesMatching("META-INF/mods.toml") { expand(props) }
