@@ -15,7 +15,7 @@ import org.sawiq.collins.mc.CollinsClient;
 import org.sawiq.collins.mc.compat.WorldCanvas;
 
 /**
- * World render hook for Forge on 1.21.5 - 1.21.8. Screens draw in their own frame-graph pass on the main target.
+ * World render hook for Forge on 1.21.8. Screens draw in their own frame-graph pass on the main target.
  * Vanilla keeps the view rotation on the model-view stack for the whole frame graph, so the pose starts empty.
  */
 final class ForgeWorldRender {

@@ -40,16 +40,20 @@ val mcShared = rootProject.layout.projectDirectory.dir("client/mc/src")
 sourceSets.main {
     java.srcDir(mcShared.dir("main/java"))
     // Every compat.* seam (render, gui, ...) adds its epoch folder, shared and loader-specific.
-    for (seam in mc.filterKeys { it.startsWith("compat.") }.values) {
+    // forge.hooks replaces the loader folder of compat.hooks where Forge broke its API on its own schedule.
+    for ((key, seam) in mc.filterKeys { it.startsWith("compat.") }) {
         java.srcDir(mcShared.dir("$seam/java"))
-        java.srcDir(layout.projectDirectory.dir("src/$seam/java"))
-        resources.srcDir(layout.projectDirectory.dir("src/$seam/resources"))
+        val loaderSeam = if (key == "compat.hooks") mc["forge.hooks"] ?: seam else seam
+        java.srcDir(layout.projectDirectory.dir("src/$loaderSeam/java"))
+        resources.srcDir(layout.projectDirectory.dir("src/$loaderSeam/resources"))
     }
+    // Forge 56 (1.21.6) moved to EventBus 7, where every event type carries its own BUS.
+    java.srcDir(layout.projectDirectory.dir("src/${mc["forge.events"] ?: "ev_1_21_6"}/java"))
     resources.srcDir(mcShared.dir("main/resources"))
 }
 
-// 26.x renders screens through a mixin (see src/r_26_1); Forge finds mixin configs in the jar manifest, and in
-// dev runs through --mixin.config. Older versions have none.
+// 26.x and Forge before 1.21.8 render screens through a mixin (src/h_26_1, src/h_1_21_1). Forge finds mixin configs
+// in the jar manifest, and in dev runs through --mixin.config.
 val mixinConfig: String? = mc["forge.mixins"]
 
 minecraft {
