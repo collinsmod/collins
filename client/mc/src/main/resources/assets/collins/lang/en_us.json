@@ -111,5 +111,8 @@
   "collins.ui.setting.invites": "Chat invitations",
   "collins.ui.setting.proxy": "Proxy",
   "collins.ui.fullscreen": "Fullscreen",
-  "collins.ui.exit_fullscreen": "Exit (F)"
+  "collins.ui.exit_fullscreen": "Exit (F)",
+  "collins.ui.screens": "Screens",
+  "collins.ui.screens_count": "%s here",
+  "collins.ui.screens_none": "No screens in this dimension yet."
 }

@@ -111,5 +111,8 @@
   "collins.ui.setting.invites": "Приглашения в чате",
   "collins.ui.setting.proxy": "Прокси",
   "collins.ui.fullscreen": "На весь экран",
-  "collins.ui.exit_fullscreen": "Выйти (F)"
+  "collins.ui.exit_fullscreen": "Выйти (F)",
+  "collins.ui.screens": "Экраны",
+  "collins.ui.screens_count": "здесь: %s",
+  "collins.ui.screens_none": "В этом измерении пока нет экранов."
 }

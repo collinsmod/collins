@@ -10,6 +10,7 @@ import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.BlockHitResult;
@@ -23,6 +24,7 @@ import org.sawiq.collins.mc.CollinsClient;
 import org.sawiq.collins.mc.compat.GuiAccess;
 import org.sawiq.collins.mc.compat.McCompat;
 import org.sawiq.collins.mc.ui.EditorScreen;
+import org.sawiq.collins.mc.ui.ScreensScreen;
 import org.sawiq.collins.mc.ui.SettingsScreen;
 import org.sawiq.collins.protocol.action.ScreenAction;
 import org.sawiq.collins.protocol.model.ScreenState;
@@ -54,7 +56,8 @@ public final class LocalCommands<S> {
                 .then(literal("pos2").executes(ctx -> corner(ctx.getSource(), 2)))
                 .then(literal("create").then(nameArg().executes(ctx -> create(ctx.getSource(), name(ctx)))))
                 .then(literal("list").executes(ctx -> list(ctx.getSource())))
-                .then(literal("settings").executes(ctx -> openSettings()))
+                .then(literal("settings").executes(ctx -> open(() -> new SettingsScreen(null))))
+                .then(literal("screens").executes(ctx -> open(ScreensScreen::new)))
                 .then(literal("edit").then(nameArg().executes(ctx -> withScreen(ctx, screen -> edit(screen)))))
                 .then(literal("remove").then(nameArg().executes(ctx -> act(ctx, new ScreenAction.Delete()))))
                 .then(literal("play").then(nameArg().executes(ctx -> act(ctx, new ScreenAction.Play()))))
@@ -195,9 +198,9 @@ public final class LocalCommands<S> {
         return 1;
     }
 
-    private int openSettings() {
+    private int open(Supplier<net.minecraft.client.gui.screens.Screen> screen) {
         // The chat screen closes after the command runs; open ours after that.
-        Minecraft.getInstance().execute(() -> GuiAccess.setScreen(new SettingsScreen(null)));
+        Minecraft.getInstance().execute(() -> GuiAccess.setScreen(screen.get()));
         return 1;
     }
 

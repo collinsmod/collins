@@ -91,13 +91,24 @@ class ServerNetworkTest {
 
     @Test
     void editorIsRefusedFromFarAway() {
-        FakePlayer far = TestActors.admin();
+        FakePlayer far = TestActors.player(Permission.SCREEN_CONTROL, Permission.SCREEN_EDIT);
         far.x = 5_000;
         handshake(far);
 
         network.onPacket(far, PacketCodec.encodeServerbound(new ServerboundPackets.OpenEditor(1, screen.id())));
 
         assertEquals(ResultCode.TOO_FAR, far.received(ClientboundPackets.EditorOpened.class).getFirst().result());
+    }
+
+    @Test
+    void adminMenuReachesScreensAnywhereInTheDimension() {
+        FakePlayer far = TestActors.admin();
+        far.x = 5_000;
+        handshake(far);
+
+        network.onPacket(far, PacketCodec.encodeServerbound(new ServerboundPackets.OpenEditor(1, screen.id())));
+
+        assertEquals(ResultCode.OK, far.received(ClientboundPackets.EditorOpened.class).getFirst().result());
     }
 
     @Test

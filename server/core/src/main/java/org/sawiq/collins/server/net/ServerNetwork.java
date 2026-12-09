@@ -323,9 +323,13 @@ public final class ServerNetwork implements ScreenEventListener, ShareDesk {
         }
     }
 
+    /** Admins with the menu permission control every screen of their dimension from the screen list. */
     private boolean isWithinReach(PlayerHandle player, Screen screen) {
         if (player.isConsole() || !screen.dimension().equals(player.dimension())) {
             return player.isConsole();
+        }
+        if (player.hasPermission(Permission.ADMIN_MENU)) {
+            return true;
         }
         double reach = screens.rules().editorReachBlocks();
         return screen.bounds().distanceSquaredTo(player.x(), player.y(), player.z()) <= reach * reach;
