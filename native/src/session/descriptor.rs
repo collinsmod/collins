@@ -56,14 +56,16 @@ pub struct RgbaOutput {
 }
 
 impl RgbaOutput {
-    /// Largest even size inside the box with the source's aspect ratio; never upscales.
+    /// Largest size inside the box with the source's aspect ratio; never upscales. The width is a multiple of 8
+    /// so RGBA rows come out without padding and Java can hand the frame to the GPU as it is; the height is even.
     pub fn fit(&self, width: i32, height: i32) -> (i32, i32) {
         if width <= 0 || height <= 0 {
-            return (2, 2);
+            return (8, 2);
         }
         let scale = (self.max_width as f64 / width as f64).min(self.max_height as f64 / height as f64).min(1.0);
-        let even = |v: f64| ((v as i32) & !1).max(2);
-        (even(width as f64 * scale), even(height as f64 * scale))
+        let w = (((width as f64 * scale) as i32) & !7).max(8);
+        let h = (((height as f64 * scale) as i32) & !1).max(2);
+        (w, h)
     }
 }
 
@@ -103,5 +105,18 @@ impl Descriptor {
 
     pub fn separate_audio(&self) -> Option<&TrackSource> {
         self.video.as_ref().and(self.audio.as_ref())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RgbaOutput;
+
+    #[test]
+    fn fitted_width_packs_rgba_rows() {
+        let box720 = RgbaOutput { max_width: 1440, max_height: 720 };
+        assert_eq!(box720.fit(1920, 1080), (1280, 720));
+        assert_eq!(box720.fit(1918, 1080).0 % 8, 0);
+        assert_eq!(box720.fit(640, 272), (640, 272));
     }
 }

@@ -7,6 +7,7 @@
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/avutil.h>
+#include <libavutil/buffer.h>
 #include <libavutil/cpu.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/pixdesc.h>
@@ -40,6 +41,9 @@ struct cav_vdec {
     AVFrame *scratch;
     struct SwsContext *sws;
     struct SwsContext *sws_rgba;
+    /* RGBA frames reuse a few fixed buffers: the GPU driver uploads from memory it has seen before much faster. */
+    AVBufferPool *rgba_pool;
+    int rgba_pool_size;
     enum AVPixelFormat hw_pix_fmt;
     int64_t start_us;
 };
@@ -554,6 +558,7 @@ void cav_vdec_close(cav_vdec *dec) {
     av_frame_free(&dec->scratch);
     sws_freeContext(dec->sws);
     sws_freeContext(dec->sws_rgba);
+    av_buffer_pool_uninit(&dec->rgba_pool);
     avcodec_free_context(&dec->ctx);
     av_free(dec);
 }
@@ -571,10 +576,20 @@ int cav_vdec_convert_rgba(cav_vdec *dec, const cav_frame *src, int width, int he
     dst->format = AV_PIX_FMT_RGBA;
     dst->width = width;
     dst->height = height;
-    if (av_frame_get_buffer(dst, 32) < 0) {
+    int size = width * 4 * height;
+    if (!dec->rgba_pool || dec->rgba_pool_size != size) {
+        /* Frames still holding buffers of the old size keep that pool alive until they are freed. */
+        av_buffer_pool_uninit(&dec->rgba_pool);
+        dec->rgba_pool = av_buffer_pool_init(size, av_buffer_alloc);
+        dec->rgba_pool_size = size;
+    }
+    dst->buf[0] = dec->rgba_pool ? av_buffer_pool_get(dec->rgba_pool) : NULL;
+    if (!dst->buf[0]) {
         av_frame_free(&dst);
         return CAV_ERROR;
     }
+    dst->data[0] = dst->buf[0]->data;
+    dst->linesize[0] = width * 4;
     dec->sws_rgba = sws_getCachedContext(dec->sws_rgba, in->width, in->height, (enum AVPixelFormat) in->format,
                                          width, height, AV_PIX_FMT_RGBA, SWS_BILINEAR, NULL, NULL, NULL);
     if (!dec->sws_rgba) {
