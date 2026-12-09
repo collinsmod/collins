@@ -57,7 +57,8 @@ public final class CollinsClient {
     private final AudioPump audio = new AudioPump();
     private ClientConfig config;
     private ResolverChain resolver;
-    private ClientConnection connection;
+    /** Written on the client thread, read by the disconnect hook on the network thread. */
+    private volatile ClientConnection connection;
     private PlaybackManager playback;
     private LocalScreens localScreens;
     private final InviteManager invites = new InviteManager(new InviteHost());
@@ -216,6 +217,18 @@ public final class CollinsClient {
     }
 
     public void onDisconnect() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (!minecraft.isSameThread()) {
+            // Fabric fires this on the network thread, but textures and OpenAL sources must be freed on the render
+            // thread. A join that got there first already cleaned up, and its new connection must survive.
+            ClientConnection closing = connection;
+            minecraft.execute(() -> {
+                if (connection == closing) {
+                    onDisconnect();
+                }
+            });
+            return;
+        }
         if (localScreens != null) {
             localScreens.close();
             localScreens = null;
