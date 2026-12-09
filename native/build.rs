@@ -35,8 +35,29 @@ fn main() {
     println!("cargo:rerun-if-env-changed=FFMPEG_DIR");
     println!("cargo:rerun-if-env-changed=COLLINS_FFMPEG_STATIC");
     println!("cargo:rustc-link-search=native={}", lib.display());
-    let kind = if env::var("COLLINS_FFMPEG_STATIC").as_deref() == Ok("1") { "static" } else { "dylib" };
+    let is_static = env::var("COLLINS_FFMPEG_STATIC").as_deref() == Ok("1");
+    let kind = if is_static { "static" } else { "dylib" };
     for name in ["avformat", "avcodec", "swresample", "swscale", "avutil"] {
         println!("cargo:rustc-link-lib={kind}={name}");
+    }
+    if is_static {
+        // What the static libraries themselves pull in from the system (see native/ffmpeg-build/build.sh).
+        match env::var("CARGO_CFG_TARGET_OS").unwrap().as_str() {
+            "windows" => {
+                for name in ["bcrypt", "ole32", "user32"] {
+                    println!("cargo:rustc-link-lib=dylib={name}");
+                }
+            }
+            "macos" => {
+                for framework in ["CoreFoundation", "CoreMedia", "CoreVideo", "CoreServices", "VideoToolbox"] {
+                    println!("cargo:rustc-link-lib=framework={framework}");
+                }
+            }
+            _ => {
+                for name in ["m", "pthread"] {
+                    println!("cargo:rustc-link-lib=dylib={name}");
+                }
+            }
+        }
     }
 }

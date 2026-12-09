@@ -1,0 +1,135 @@
+name: native
+
+# Builds the trimmed static FFmpeg and collins_media for every desktop platform, then checks that a mod jar
+# bundles them. Release jars take the combined `natives` artifact through -Pcollins.nativeDist.
+on:
+  push:
+    branches: [master, v2]
+    paths: [native/**, .github/workflows/native.yml]
+  pull_request:
+    paths: [native/**, .github/workflows/native.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FFMPEG_VERSION: 7.1.1
+
+jobs:
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            os: ubuntu-22.04
+            library: libcollins_media.so
+          - platform: linux-arm64
+            os: ubuntu-22.04-arm
+            library: libcollins_media.so
+          - platform: macos-arm64
+            os: macos-14
+            library: libcollins_media.dylib
+          - platform: macos-x64
+            os: macos-13
+            library: libcollins_media.dylib
+          - platform: windows-x64
+            os: windows-latest
+            library: collins_media.dll
+            rust-target: x86_64-pc-windows-gnu
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: ${{ startsWith(matrix.os, 'windows') && 'msys2 {0}' || 'bash' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - if: startsWith(matrix.os, 'windows')
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          path-type: inherit
+          install: >-
+            make diffutils nasm tar xz
+            mingw-w64-x86_64-gcc mingw-w64-x86_64-pkgconf
+      - if: startsWith(matrix.os, 'ubuntu')
+        run: sudo apt-get update && sudo apt-get install -y nasm
+      - if: startsWith(matrix.os, 'macos')
+        run: brew install nasm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-target }}
+
+      - id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-dist
+          key: ffmpeg-${{ matrix.platform }}-${{ env.FFMPEG_VERSION }}-${{ hashFiles('native/ffmpeg-build/build.sh') }}
+      - if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: bash native/ffmpeg-build/build.sh ffmpeg-dist
+
+      - name: build collins_media
+        working-directory: native
+        run: |
+          export FFMPEG_DIR="$(cd ../ffmpeg-dist && pwd)" COLLINS_FFMPEG_STATIC=1
+          if [ -n "${{ matrix.rust-target }}" ]; then
+            export FFMPEG_DIR="$(cygpath -m "$FFMPEG_DIR")"
+            cargo build --release --lib --target ${{ matrix.rust-target }}
+            cp target/${{ matrix.rust-target }}/release/${{ matrix.library }} target/release/
+          else
+            cargo build --release --lib
+          fi
+      - name: test
+        if: matrix.platform == 'linux-x64'
+        working-directory: native
+        run: FFMPEG_DIR="$(cd ../ffmpeg-dist && pwd)" COLLINS_FFMPEG_STATIC=1 cargo test --release --lib
+
+      - name: package
+        run: |
+          out="dist/${{ matrix.platform }}"
+          mkdir -p "$out"
+          cp "native/target/release/${{ matrix.library }}" "$out/"
+          cp -r ffmpeg-dist/licenses "$out/licenses"
+          # MSYS2's sha256sum marks binary mode with '*'; the manifest wants "<hash> <file>".
+          (cd "$out" && (sha256sum "${{ matrix.library }}" 2>/dev/null || shasum -a 256 "${{ matrix.library }}") | sed 's/ \*/  /' > manifest.txt)
+          ls -l "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.platform }}
+          path: dist/${{ matrix.platform }}
+          if-no-files-found: error
+
+  # All platforms in one folder, the layout -Pcollins.nativeDist expects, and a jar built from it.
+  natives:
+    needs: engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: natives
+      - run: |
+          for dir in natives/native-*; do mv "$dir" "natives/${dir#natives/native-}"; done
+          du -h natives/*/*collins_media*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: natives
+          path: natives
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew -Pcollins.platforms=fabric -Pcollins.mc=1.21.11 -Pcollins.nativeDist=natives :client:fabric:build
+      - name: every platform is in the jar
+        run: |
+          jar=$(ls client/fabric/build/libs/*.jar | grep -v -e sources -e slim | head -1)
+          for platform in linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64; do
+            unzip -l "$jar" | grep -q "natives/$platform/manifest.txt" || { echo "missing $platform"; exit 1; }
+          done
+          ls -l "$jar"
