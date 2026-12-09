@@ -3,11 +3,9 @@ package org.sawiq.collins.mc.playback;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import org.sawiq.collins.client.screen.ScreenListener;
 import org.sawiq.collins.domain.screen.FitMode;
 import org.sawiq.collins.domain.screen.ScreenId;
@@ -29,6 +27,8 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
     private static final int BLACK = 0xFF000000;
     private static final int LOADING = 0xFF101014;
     private static final int FAILED = 0xFF2A0E12;
+    /** Screens up to this many times the decode distance stay warm instead of closing at once. */
+    private static final double WARM_REACH = 1.25;
 
     /** Limits that come from the player's settings. */
     public record Budget(int maxActive, double maxDistance) {
@@ -83,29 +83,43 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
         players.clear();
     }
 
-    /** Picks the active screens and advances every player. Call once per client tick. */
+    /**
+     * Picks the active screens and advances every player. Call once per client tick.
+     *
+     * <p>Screens are ranked by how much of the view they can cover. The best {@code maxActive} within reach
+     * play; the next ones, and screens just walked out of reach, stay warm so turning back is instant.
+     */
     public void tick(Viewer viewer) {
         record Candidate(ScreenPlayer player, double distance, double score) {
         }
+        double warmDistance = budget.maxDistance() * WARM_REACH;
         List<Candidate> candidates = new ArrayList<>();
         for (ScreenPlayer player : players.values()) {
             double distance = distanceTo(player.geometry(), viewer);
             boolean here = player.screen().dimension().equals(viewer.dimension());
-            if (!here || distance > budget.maxDistance() || !player.screen().media().isPresent()) {
+            if (!here || distance > warmDistance || !player.screen().media().isPresent()) {
                 continue;
             }
             double area = player.geometry().widthBlocks() * player.geometry().heightBlocks();
             candidates.add(new Candidate(player, distance, area / Math.max(1, distance * distance)));
         }
         candidates.sort(Comparator.comparingDouble(Candidate::score).reversed());
-        Set<ScreenPlayer> active = new HashSet<>();
-        for (int i = 0; i < Math.min(budget.maxActive(), candidates.size()); i++) {
-            active.add(candidates.get(i).player());
+        Map<ScreenPlayer, ScreenPlayer.Activity> activity = new HashMap<>();
+        int active = 0;
+        int warm = 0;
+        for (Candidate candidate : candidates) {
+            if (candidate.distance() <= budget.maxDistance() && active < budget.maxActive()) {
+                activity.put(candidate.player(), ScreenPlayer.Activity.ACTIVE);
+                active++;
+            } else if (warm < budget.maxActive()) {
+                activity.put(candidate.player(), ScreenPlayer.Activity.WARM);
+                warm++;
+            }
         }
         double pixelsPerBlockAtOne = viewer.windowHeight() / (2 * Math.tan(Math.toRadians(viewer.fovDegrees()) / 2));
         for (ScreenPlayer player : players.values()) {
             double distance = Math.max(1, distanceTo(player.geometry(), viewer));
-            player.tick(active.contains(player), pixelsPerBlockAtOne / distance);
+            player.tick(activity.getOrDefault(player, ScreenPlayer.Activity.OFF), pixelsPerBlockAtOne / distance);
             player.placeAudio(viewer.x(), viewer.y(), viewer.z());
         }
     }

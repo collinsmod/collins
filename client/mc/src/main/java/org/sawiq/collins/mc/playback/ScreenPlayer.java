@@ -12,13 +12,12 @@ import org.sawiq.collins.client.sync.DriftPolicy;
 import org.sawiq.collins.domain.playback.PlaybackMode;
 import org.sawiq.collins.domain.playback.Timeline;
 import org.sawiq.collins.mc.CollinsClient;
-import org.sawiq.collins.mc.audio.ScreenAudio;
 import org.sawiq.collins.mc.compat.ScreenTexture;
 import org.sawiq.collins.mc.render.ScreenGeometry;
 import org.sawiq.collins.protocol.model.ScreenState;
 
 /**
- * Plays one screen: resolves its media, runs a native session while the screen is active, follows the shared
+ * Plays one screen: resolves its media, runs a native session while the screen is wanted, follows the shared
  * timeline and uploads frames into the screen's texture.
  *
  * <p>Ticked on the client thread and rendered on the render thread, which in Minecraft are the same thread.
@@ -29,8 +28,20 @@ public final class ScreenPlayer implements AutoCloseable {
         IDLE, RESOLVING, OPENING, PLAYING, FAILED
     }
 
+    /** What the manager allows this screen to hold right now. */
+    public enum Activity {
+        /** Decode and play. */
+        ACTIVE,
+        /** Out of focus: keep the session paused for a while so coming back is instant. */
+        WARM,
+        /** Release everything. */
+        OFF
+    }
+
     /** A failed screen tries again after this long, in case the link or the network recovered. */
     private static final long RETRY_AFTER_FAILURE_MS = 30_000;
+    /** How long a parked session is kept before it is closed. */
+    private static final long WARM_KEEP_MS = 15_000;
 
     private final PlayerContext context;
     private final ScreenTexture texture = new ScreenTexture();
@@ -40,18 +51,15 @@ public final class ScreenPlayer implements AutoCloseable {
     private String error = "";
     private CompletableFuture<ResolvedMedia> pendingResolve;
     private ResolvedMedia resolved;
-    private MediaSession session;
-    private ScreenAudio audio;
+    private MediaPlayback playback;
     private String sessionUrl = "";
+    private int videoHeight;
     private int seenEpoch;
     private long lastSeekWallMs;
     private long failedAtMs;
+    private long parkedAtMs;
     private boolean durationReported;
     private double pitch = 1.0;
-    /** Wall-clock anchor for media without audio: media time {@code anchorMediaUs} at local time {@code anchorWallMs}. */
-    private long anchorMediaUs;
-    private long anchorWallMs;
-    private long pausedMediaUs = Long.MIN_VALUE;
 
     public ScreenPlayer(PlayerContext context, ScreenState screen) {
         this.context = context;
@@ -79,11 +87,21 @@ public final class ScreenPlayer implements AutoCloseable {
     }
 
     public Optional<MediaSession.Stats> stats() {
-        return session == null ? Optional.empty() : Optional.of(session.stats());
+        return playback == null ? Optional.empty() : Optional.of(playback.stats());
     }
 
     public Optional<ResolvedMedia> resolved() {
         return Optional.ofNullable(resolved);
+    }
+
+    /** Height of the video track being played, 0 when none is open. */
+    public int videoHeight() {
+        return playback == null ? 0 : videoHeight;
+    }
+
+    /** True while the screen waits for the network: resolving, opening or refilling after a seek. */
+    public boolean isLoading() {
+        return phase == Phase.RESOLVING || phase == Phase.OPENING;
     }
 
     /** New server state for this screen. A different media URL starts over; everything else is followed live. */
@@ -96,6 +114,8 @@ public final class ScreenPlayer implements AutoCloseable {
         }
         if (mediaChanged) {
             stopMedia();
+            // The old video's last picture would otherwise stay up while the new one loads.
+            texture.close();
             resolved = null;
             pendingResolve = null;
             durationReported = false;
@@ -105,22 +125,21 @@ public final class ScreenPlayer implements AutoCloseable {
     }
 
     /**
-     * @param active    whether this screen may hold a decoder right now (budget, distance)
+     * @param activity       what this screen may hold right now
      * @param pixelsPerBlock how many screen pixels one block of this screen covers on the player's monitor
      */
-    public void tick(boolean active, double pixelsPerBlock) {
+    public void tick(Activity activity, double pixelsPerBlock) {
         if (!screen.media().isPresent()) {
             stopMedia();
+            texture.close();
             phase = Phase.IDLE;
             return;
         }
-        if (!active) {
-            stopMedia();
-            if (phase == Phase.OPENING || phase == Phase.PLAYING) {
-                phase = Phase.IDLE;
-            }
+        if (activity != Activity.ACTIVE) {
+            park(activity);
             return;
         }
+        parkedAtMs = 0;
         switch (phase) {
             case IDLE -> startResolve();
             case RESOLVING -> finishResolve(pixelsPerBlock);
@@ -134,12 +153,27 @@ public final class ScreenPlayer implements AutoCloseable {
         }
     }
 
-    private void startResolve() {
-        if (resolved != null) {
-            phase = Phase.RESOLVING;
+    /** Pauses a playing session so it can resume at once, and closes it when kept too long or not allowed. */
+    private void park(Activity activity) {
+        boolean keep = activity == Activity.WARM && phase == Phase.PLAYING && playback != null;
+        if (keep && parkedAtMs == 0) {
+            parkedAtMs = System.currentTimeMillis();
+        }
+        if (keep && System.currentTimeMillis() - parkedAtMs < WARM_KEEP_MS) {
+            playback.setPaused(true);
             return;
         }
-        pendingResolve = context.resolver().resolve(screen.media().url());
+        stopMedia();
+        parkedAtMs = 0;
+        if (phase == Phase.OPENING || phase == Phase.PLAYING) {
+            phase = Phase.IDLE;
+        }
+    }
+
+    private void startResolve() {
+        if (resolved == null) {
+            pendingResolve = context.resolver().resolve(screen.media().url());
+        }
         phase = Phase.RESOLVING;
     }
 
@@ -177,108 +211,74 @@ public final class ScreenPlayer implements AutoCloseable {
         MediaDescriptor descriptor = new MediaDescriptor(video, separateAudio, startUs, context.hardwareDecode(), true,
                 context.network(), new MediaDescriptor.Box(boxHeight * 2, boxHeight));
         try {
-            session = MediaSession.open(descriptor);
+            playback = MediaPlayback.open(descriptor, context.audio());
         } catch (MediaException e) {
             fail(e.getMessage());
             return;
         }
         sessionUrl = screen.media().url();
+        videoHeight = choice.video() == null ? 0 : choice.video().height();
         seenEpoch = screen.timeline().epoch();
-        anchor(startUs);
+        lastSeekWallMs = System.currentTimeMillis();
         phase = Phase.OPENING;
     }
 
     private void finishOpen() {
-        switch (session.state()) {
-            case OPENING -> {
-            }
-            case READY, ENDED -> {
-                MediaSession.Info info = session.info();
-                if (info.hasAudio()) {
-                    audio = new ScreenAudio(session);
-                    context.audio().add(audio);
-                }
-                reportDuration(info);
-                phase = Phase.PLAYING;
-            }
-            case FAILED, CLOSED -> fail(session.error());
+        MediaSession.State state = playback.state();
+        if (state == MediaSession.State.FAILED || state == MediaSession.State.CLOSED) {
+            fail(playback.error());
+            return;
+        }
+        if (playback.pollReady()) {
+            reportDuration(playback.info());
+            phase = Phase.PLAYING;
+            follow();
         }
     }
 
     private void follow() {
-        if (session.state() == MediaSession.State.FAILED) {
-            fail(session.error());
+        if (playback.state() == MediaSession.State.FAILED) {
+            fail(playback.error());
             return;
         }
         Timeline timeline = screen.timeline();
-        boolean paused = timeline.paused();
-        if (audio != null) {
-            audio.setPaused(paused);
-        }
-        updatePauseAnchor(paused);
+        playback.setPaused(timeline.paused());
         if (resolved != null && resolved.live()) {
             return;
         }
         long target = targetPositionMs();
-        if (screen.timeline().epoch() != seenEpoch) {
-            seenEpoch = screen.timeline().epoch();
+        if (timeline.epoch() != seenEpoch) {
+            seenEpoch = timeline.epoch();
             seek(target);
             return;
         }
-        if (paused || screen.mode() == PlaybackMode.LOCAL) {
-            pitch = 1.0;
+        if (timeline.paused() || screen.mode() == PlaybackMode.LOCAL) {
+            setPitch(1.0);
             return;
         }
-        long local = currentMediaUs() / 1000;
-        if (local < 0) {
-            return;
-        }
+        long local = playback.positionUs() / 1000;
         long sinceSeek = System.currentTimeMillis() - lastSeekWallMs;
         switch (DriftPolicy.decide(local, target, sinceSeek)) {
-            case DriftPolicy.None none -> pitch = 1.0;
-            case DriftPolicy.Nudge nudge -> pitch = nudge.rate();
+            case DriftPolicy.None none -> setPitch(1.0);
+            case DriftPolicy.Nudge nudge -> setPitch(nudge.rate());
             case DriftPolicy.Seek seek -> seek(seek.targetMs());
         }
     }
 
     private void seek(long targetMs) {
-        long targetUs = Math.max(0, targetMs) * 1000;
-        session.seek(targetUs);
-        if (audio != null) {
-            audio.flush();
-        }
-        anchor(targetUs);
+        playback.seek(Math.max(0, targetMs) * 1000);
         lastSeekWallMs = System.currentTimeMillis();
-        pitch = 1.0;
+        setPitch(1.0);
     }
 
-    private void anchor(long mediaUs) {
-        anchorMediaUs = mediaUs;
-        anchorWallMs = System.currentTimeMillis();
-        pausedMediaUs = Long.MIN_VALUE;
+    private void setPitch(double rate) {
+        pitch = rate;
+        playback.setRate(rate);
     }
 
-    private void updatePauseAnchor(boolean paused) {
-        if (paused && pausedMediaUs == Long.MIN_VALUE) {
-            pausedMediaUs = Math.max(0, currentMediaUs());
-        } else if (!paused && pausedMediaUs != Long.MIN_VALUE) {
-            anchor(pausedMediaUs);
-        }
-    }
-
-    /** Where playback is: the audible audio position, or a wall clock for silent media. */
+    /** Where playback is, in microseconds of media time; 0 before anything plays. */
     public long currentMediaUs() {
-        if (pausedMediaUs != Long.MIN_VALUE) {
-            return pausedMediaUs;
-        }
-        if (audio != null) {
-            long audible = audio.playbackPtsUs();
-            if (audible != Long.MIN_VALUE) {
-                return audible;
-            }
-            return anchorMediaUs;
-        }
-        return anchorMediaUs + (System.currentTimeMillis() - anchorWallMs) * 1000;
+        return playback == null ? 0 : playback.positionUs();
     }
 
     private long targetPositionMs() {
@@ -294,25 +294,25 @@ public final class ScreenPlayer implements AutoCloseable {
 
     /** Uploads the frame due now, if it changed. Render thread. */
     public void uploadFrame() {
-        if (session == null || (phase != Phase.PLAYING && phase != Phase.OPENING)) {
+        if (playback == null || parkedAtMs != 0 || (phase != Phase.PLAYING && phase != Phase.OPENING)) {
             return;
         }
-        long target = phase == Phase.PLAYING ? currentMediaUs() : 0;
-        session.acquireFrame(target).ifPresent(texture::upload);
+        playback.acquireFrame().ifPresent(texture::upload);
     }
 
     /** Places this screen's sound for the listener; called every client tick while playing. */
     public void placeAudio(double listenerX, double listenerY, double listenerZ) {
-        if (audio == null) {
+        if (playback == null) {
             return;
         }
         double[] at = geometry.closestPoint(listenerX, listenerY, listenerZ);
         float gain = screen.settings().volume() * context.volume();
-        audio.place(at[0], at[1], at[2], gain, screen.settings().hearRadius(), (float) pitch);
+        playback.place(at[0], at[1], at[2], gain, screen.settings().hearRadius(), (float) pitch);
     }
 
     private void fail(String message) {
         stopMedia();
+        texture.close();
         error = message == null || message.isBlank() ? "Playback failed" : message;
         CollinsClient.LOG.warn("Screen \"{}\" cannot play: {}", screen.name(), error);
         phase = Phase.FAILED;
@@ -322,14 +322,9 @@ public final class ScreenPlayer implements AutoCloseable {
     }
 
     private void stopMedia() {
-        if (audio != null) {
-            context.audio().remove(audio);
-            audio.close();
-            audio = null;
-        }
-        if (session != null) {
-            session.close();
-            session = null;
+        if (playback != null) {
+            playback.close();
+            playback = null;
         }
         pitch = 1.0;
     }
