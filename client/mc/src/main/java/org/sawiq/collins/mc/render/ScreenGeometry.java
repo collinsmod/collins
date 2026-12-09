@@ -13,6 +13,8 @@ import org.sawiq.collins.domain.screen.ScreenBounds;
 public final class ScreenGeometry {
 
     private static final double FACE_OFFSET = 0.004;
+    /** How far overlays (loading dots, error mark) float in front of the picture. */
+    private static final double OVERLAY_LIFT = 0.003;
 
     /** World-space corner positions: bottom-left, bottom-right, top-right, top-left; 4 × xyz. */
     private final double[] corners;
@@ -122,6 +124,22 @@ public final class ScreenGeometry {
             bars.add(quad(u0 + w, 0, 1, 1, 0, 0, 1, 1, cameraX, cameraY, cameraZ));
         }
         return bars;
+    }
+
+    /**
+     * A plain patch of the surface, lifted slightly towards the viewer so it can be drawn over the picture.
+     *
+     * @param u0..u1 fractions of the width, left to right
+     * @param v0..v1 fractions of the height, bottom to top
+     */
+    public Quad overlay(double u0, double v0, double u1, double v1, double cameraX, double cameraY, double cameraZ) {
+        double[] eu = {corners[3] - corners[0], corners[4] - corners[1], corners[5] - corners[2]};
+        double[] ev = {corners[9] - corners[0], corners[10] - corners[1], corners[11] - corners[2]};
+        double[] normal = cross(eu, ev);
+        double length = Math.sqrt(dot(normal, normal));
+        double lift = OVERLAY_LIFT / length;
+        return quad(u0, v0, u1, v1, 0, 0, 1, 1, cameraX - normal[0] * lift, cameraY - normal[1] * lift,
+                cameraZ - normal[2] * lift);
     }
 
     /**

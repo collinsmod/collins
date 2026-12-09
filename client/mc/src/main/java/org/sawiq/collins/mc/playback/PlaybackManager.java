@@ -27,6 +27,7 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
     private static final int BLACK = 0xFF000000;
     private static final int LOADING = 0xFF101014;
     private static final int FAILED = 0xFF2A0E12;
+    private static final int ERROR_MARK = 0xFFE5574F;
     /** Screens up to this many times the decode distance stay warm instead of closing at once. */
     private static final double WARM_REACH = 1.25;
 
@@ -155,6 +156,11 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
                 case IDLE, PLAYING -> BLACK;
             };
             QuadDrawer.drawSolid(canvas, geometry.fullQuad(cameraX, cameraY, cameraZ), color);
+            if (player.isLoading()) {
+                drawLoadingDots(canvas, geometry, cameraX, cameraY, cameraZ);
+            } else if (player.phase() == ScreenPlayer.Phase.FAILED) {
+                drawErrorMark(canvas, geometry, cameraX, cameraY, cameraZ);
+            }
             return;
         }
         FitMode fit = player.screen().settings().fit();
@@ -163,6 +169,33 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
         for (Quad bar : geometry.letterboxBars(fit, texture.width(), texture.height(), cameraX, cameraY, cameraZ)) {
             QuadDrawer.drawSolid(canvas, bar, BLACK);
         }
+    }
+
+    /** Three dots that brighten one after another, sized by the screen's height. */
+    private static void drawLoadingDots(WorldCanvas canvas, ScreenGeometry geometry, double cameraX, double cameraY,
+                                        double cameraZ) {
+        double size = Math.min(0.06 * geometry.heightBlocks(), 0.35);
+        double du = size / geometry.widthBlocks();
+        double dv = size / geometry.heightBlocks();
+        double phase = (System.currentTimeMillis() % 1200) / 1200.0;
+        for (int i = 0; i < 3; i++) {
+            double u = 0.5 + (i - 1) * du * 2.2 - du / 2;
+            double wave = Math.max(0, Math.sin((phase - i * 0.18) * Math.PI * 2));
+            int shade = (int) (70 + 160 * wave);
+            int color = 0xFF000000 | shade << 16 | shade << 8 | Math.min(255, shade + 20);
+            QuadDrawer.drawSolid(canvas, geometry.overlay(u, 0.5 - dv / 2, u + du, 0.5 + dv / 2, cameraX, cameraY, cameraZ), color);
+        }
+    }
+
+    /** An exclamation mark in the middle of a screen that cannot play. */
+    private static void drawErrorMark(WorldCanvas canvas, ScreenGeometry geometry, double cameraX, double cameraY,
+                                      double cameraZ) {
+        double unit = Math.min(0.05 * geometry.heightBlocks(), 0.3);
+        double du = unit / geometry.widthBlocks();
+        double dv = unit / geometry.heightBlocks();
+        double left = 0.5 - du / 2;
+        QuadDrawer.drawSolid(canvas, geometry.overlay(left, 0.5 - dv * 1.5, left + du, 0.5 + dv * 3, cameraX, cameraY, cameraZ), ERROR_MARK);
+        QuadDrawer.drawSolid(canvas, geometry.overlay(left, 0.5 - dv * 3.5, left + du, 0.5 - dv * 2.5, cameraX, cameraY, cameraZ), ERROR_MARK);
     }
 
     private static double distanceTo(ScreenGeometry geometry, Viewer viewer) {
