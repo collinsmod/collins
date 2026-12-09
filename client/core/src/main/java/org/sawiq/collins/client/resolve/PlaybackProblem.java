@@ -20,7 +20,7 @@ public enum PlaybackProblem {
     private static final String[] REFUSAL = {"http 403", "http 429", "sign in", "not a bot", "blocked", "region",
             "country"};
     private static final String[] GONE = {"not available", "private", "removed", "no longer shared", "no playable",
-            "does not exist", "http 404", "http 410", "folders cannot"};
+            "does not exist", "http 404", "http 410", "folders cannot", "drm"};
 
     public static PlaybackProblem classify(String message) {
         String text = message == null ? "" : message.toLowerCase(Locale.ROOT);
