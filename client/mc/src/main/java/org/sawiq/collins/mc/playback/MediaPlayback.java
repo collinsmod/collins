@@ -106,9 +106,10 @@ final class MediaPlayback implements AutoCloseable {
         return session.acquireFrame(ready ? positionUs() : 0);
     }
 
-    void place(double x, double y, double z, float gain, float radius, float pitch) {
+    void place(double x, double y, double z, float gain, float radius, float pitch, double occlusion) {
         if (audio != null) {
             audio.place(x, y, z, gain, radius, pitch);
+            audio.setOcclusion(occlusion);
         }
     }
 

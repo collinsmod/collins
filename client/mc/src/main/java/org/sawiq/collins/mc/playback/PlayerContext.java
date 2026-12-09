@@ -37,6 +37,9 @@ public interface PlayerContext {
     /** Player volume for screens, 0–1 (master × jukebox × Collins slider). */
     float volume();
 
+    /** How much the world blocks sound between two points, 0 (clear) to 1. */
+    double occlusion(double[] from, double[] to);
+
     /** Called once per media when its duration becomes known and the server does not know it yet. */
     void reportDuration(ScreenId screen, String mediaUrl, long durationMs);
 }

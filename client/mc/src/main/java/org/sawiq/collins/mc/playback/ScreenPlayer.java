@@ -43,6 +43,7 @@ public final class ScreenPlayer implements AutoCloseable {
     private static final long RETRY_AFTER_FAILURE_MS = 30_000;
     /** How long a parked session is kept before it is closed. */
     private static final long WARM_KEEP_MS = 15_000;
+    private static final int OCCLUSION_EVERY_TICKS = 4;
 
     private final PlayerContext context;
     private final ScreenTexture texture = new ScreenTexture();
@@ -64,6 +65,8 @@ public final class ScreenPlayer implements AutoCloseable {
     private boolean durationReported;
     private boolean fullscreen;
     private double pitch = 1.0;
+    private double occlusion;
+    private int occlusionTicks;
 
     public ScreenPlayer(PlayerContext context, ScreenState screen) {
         this.context = context;
@@ -334,8 +337,15 @@ public final class ScreenPlayer implements AutoCloseable {
         }
         double[] at = fullscreen ? new double[] {listenerX, listenerY, listenerZ}
                 : nearest.closestPoint(listenerX, listenerY, listenerZ);
+        // A few line probes per second are enough for walking speed; easing hides the steps.
+        if (fullscreen) {
+            occlusion = 0;
+        } else if (++occlusionTicks % OCCLUSION_EVERY_TICKS == 0) {
+            double measured = context.occlusion(new double[] {listenerX, listenerY, listenerZ}, at);
+            occlusion += (measured - occlusion) * 0.5;
+        }
         float gain = screen.settings().volume() * context.volume();
-        playback.place(at[0], at[1], at[2], gain, screen.settings().hearRadius(), (float) pitch);
+        playback.place(at[0], at[1], at[2], gain, screen.settings().hearRadius(), (float) pitch, occlusion);
     }
 
     private void fail(String message) {

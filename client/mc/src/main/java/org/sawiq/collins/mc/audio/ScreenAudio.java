@@ -4,6 +4,8 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import org.lwjgl.openal.AL10;
 import org.lwjgl.openal.AL11;
+import org.lwjgl.openal.ALC10;
+import org.lwjgl.openal.EXTEfx;
 import org.lwjgl.system.MemoryUtil;
 import org.sawiq.collins.client.media.MediaSession;
 
@@ -33,6 +35,8 @@ public final class ScreenAudio implements AutoCloseable {
     private final Deque<Integer> free = new ArrayDeque<>();
     private final Deque<Queued> queued = new ArrayDeque<>();
     private final long scratch;
+    /** EFX low-pass on the direct path for occlusion, 0 where the device has no EFX. */
+    private final int filter;
     private boolean paused;
     private boolean closed;
 
@@ -49,6 +53,36 @@ public final class ScreenAudio implements AutoCloseable {
         AL10.alSourcei(source, AL_DISTANCE_MODEL, AL_LINEAR_DISTANCE);
         AL10.alSourcef(source, AL10.AL_REFERENCE_DISTANCE, 0f);
         AL10.alSourcef(source, AL10.AL_ROLLOFF_FACTOR, 1f);
+        this.filter = createLowPass();
+        if (filter != 0) {
+            AL10.alSourcei(source, EXTEfx.AL_DIRECT_FILTER, filter);
+        }
+    }
+
+    private static int createLowPass() {
+        long device = ALC10.alcGetContextsDevice(ALC10.alcGetCurrentContext());
+        if (device == 0 || !ALC10.alcIsExtensionPresent(device, "ALC_EXT_EFX")) {
+            return 0;
+        }
+        int filter = EXTEfx.alGenFilters();
+        EXTEfx.alFilteri(filter, EXTEfx.AL_FILTER_TYPE, EXTEfx.AL_FILTER_LOWPASS);
+        EXTEfx.alFilterf(filter, EXTEfx.AL_LOWPASS_GAIN, 1f);
+        EXTEfx.alFilterf(filter, EXTEfx.AL_LOWPASS_GAINHF, 1f);
+        return AL10.alGetError() == AL10.AL_NO_ERROR ? filter : 0;
+    }
+
+    /**
+     * Muffles the sound by how much of the way is blocked (0 clear, 1 behind thick walls): mostly the highs go,
+     * as they do through a real wall, and the level drops a little.
+     */
+    public synchronized void setOcclusion(double occlusion) {
+        if (closed || filter == 0) {
+            return;
+        }
+        float amount = (float) Math.clamp(occlusion, 0, 1);
+        EXTEfx.alFilterf(filter, EXTEfx.AL_LOWPASS_GAIN, 1f - 0.45f * amount);
+        EXTEfx.alFilterf(filter, EXTEfx.AL_LOWPASS_GAINHF, 1f - 0.92f * amount);
+        AL10.alSourcei(source, EXTEfx.AL_DIRECT_FILTER, filter);
     }
 
     /** Refills processed buffers and keeps the source playing. Audio thread. */
@@ -143,6 +177,9 @@ public final class ScreenAudio implements AutoCloseable {
         AL10.alSourceStop(source);
         AL10.alSourcei(source, AL10.AL_BUFFER, 0);
         AL10.alDeleteSources(source);
+        if (filter != 0) {
+            EXTEfx.alDeleteFilters(filter);
+        }
         for (int buffer : free) {
             AL10.alDeleteBuffers(buffer);
         }

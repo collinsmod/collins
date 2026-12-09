@@ -23,6 +23,7 @@ import org.sawiq.collins.client.resolve.platform.VkResolver;
 import org.sawiq.collins.client.resolve.platform.YouTubeResolver;
 import org.sawiq.collins.domain.screen.ScreenId;
 import org.sawiq.collins.mc.audio.AudioPump;
+import org.sawiq.collins.mc.audio.Occlusion;
 import org.sawiq.collins.mc.local.InviteManager;
 import org.sawiq.collins.mc.local.LocalScreens;
 import org.sawiq.collins.mc.compat.GuiAccess;
@@ -443,6 +444,12 @@ public final class CollinsClient {
         @Override
         public float volume() {
             return McCompat.mediaVolume() * config.volume();
+        }
+
+        @Override
+        public double occlusion(double[] from, double[] to) {
+            var level = Minecraft.getInstance().level;
+            return level == null ? 0 : Occlusion.between(level, from, to);
         }
 
         @Override
