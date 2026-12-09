@@ -9,6 +9,7 @@ import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 import org.sawiq.collins.mc.CollinsClient;
+import org.sawiq.collins.mc.compat.GuiAccess;
 import org.sawiq.collins.mc.compat.McCompat;
 import org.sawiq.collins.mc.compat.UiCanvas;
 import org.sawiq.collins.mc.playback.ScreenPlayer;
@@ -50,7 +51,7 @@ public final class ScreensScreen extends BoothScreen {
         for (int i = 0; i < visibleRows && scroll + i < entries.size(); i++) {
             add(new Row(entries.get(scroll + i))).at(left + 8, top + 34 + i * ROW, WIDTH - 16, ROW - 2);
         }
-        add(new Button(I18n.get("collins.ui.settings"), Button.Style.GHOST, () -> minecraft.setScreen(new SettingsScreen(this))))
+        add(new Button(I18n.get("collins.ui.settings"), Button.Style.GHOST, () -> GuiAccess.setScreen(new SettingsScreen(this))))
                 .at(left + 8, top + 38 + visibleRows * ROW, 80, Theme.CONTROL);
         add(new Button(I18n.get("gui.done"), Button.Style.PRIMARY, this::onClose))
                 .at(left + WIDTH - 88, top + 38 + visibleRows * ROW, 80, Theme.CONTROL);
