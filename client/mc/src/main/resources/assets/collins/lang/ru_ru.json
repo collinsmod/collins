@@ -117,5 +117,8 @@
   "collins.ui.screens_none": "В этом измерении пока нет экранов.",
   "collins.problem.proxy": "%s отсюда недоступен. Укажите прокси в настройках Collins или попросите админа включить relay.",
   "collins.problem.unavailable": "Видео недоступно: %s",
-  "collins.problem.unreachable": "Не удаётся связаться с сайтом видео. Проверьте ссылку и соединение."
+  "collins.problem.unreachable": "Не удаётся связаться с сайтом видео. Проверьте ссылку и соединение.",
+  "key.categories.collins": "Collins",
+  "key.category.collins.collins": "Collins",
+  "key.collins.screens": "Список экранов"
 }

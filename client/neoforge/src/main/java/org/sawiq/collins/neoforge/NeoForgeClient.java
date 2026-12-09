@@ -11,6 +11,7 @@ import net.neoforged.neoforge.client.event.ClientChatReceivedEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.sawiq.collins.mc.CollinsClient;
 import org.sawiq.collins.mc.LoaderBridge;
@@ -27,6 +28,7 @@ final class NeoForgeClient {
         CollinsClient client = CollinsClient.init(new Bridge(version));
 
         NeoForgeClientNetwork.registerHandler(modBus, client::onPayload);
+        modBus.addListener((RegisterKeyMappingsEvent event) -> client.keys().all().forEach(event::register));
 
         IEventBus bus = NeoForge.EVENT_BUS;
         bus.addListener((ClientPlayerNetworkEvent.LoggingIn event) -> {

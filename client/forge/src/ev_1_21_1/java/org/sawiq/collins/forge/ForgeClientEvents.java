@@ -1,5 +1,9 @@
 package org.sawiq.collins.forge;
 
+import java.util.List;
+import net.minecraft.client.KeyMapping;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import java.util.function.Consumer;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraftforge.client.event.ClientChatReceivedEvent;
@@ -40,5 +44,9 @@ final class ForgeClientEvents {
 
     private static <T extends Event> void on(Class<T> type, Consumer<T> listener) {
         MinecraftForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, type, listener);
+    }
+
+    static void registerKeys(FMLJavaModLoadingContext context, List<KeyMapping> keys) {
+        context.getModEventBus().addListener((RegisterKeyMappingsEvent event) -> keys.forEach(event::register));
     }
 }

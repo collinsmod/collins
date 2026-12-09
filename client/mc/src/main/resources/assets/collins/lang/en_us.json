@@ -117,5 +117,8 @@
   "collins.ui.screens_none": "No screens in this dimension yet.",
   "collins.problem.proxy": "%s can't be reached from here. Set a proxy in Collins settings or ask the admin for a relay.",
   "collins.problem.unavailable": "This video is not available: %s",
-  "collins.problem.unreachable": "Can't reach the video host. Check the link and your connection."
+  "collins.problem.unreachable": "Can't reach the video host. Check the link and your connection.",
+  "key.categories.collins": "Collins",
+  "key.category.collins.collins": "Collins",
+  "key.collins.screens": "Screen list"
 }

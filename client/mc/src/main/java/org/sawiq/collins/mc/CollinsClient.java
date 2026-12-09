@@ -56,6 +56,7 @@ public final class CollinsClient {
     private final LoaderBridge bridge;
     private final Path configFile;
     private final AudioPump audio = new AudioPump();
+    private final CollinsKeys keys = new CollinsKeys();
     private ClientConfig config;
     private ResolverChain resolver;
     /** Written on the client thread, read by the disconnect hook on the network thread. */
@@ -85,6 +86,10 @@ public final class CollinsClient {
 
     public static Optional<CollinsClient> get() {
         return Optional.ofNullable(instance);
+    }
+
+    public CollinsKeys keys() {
+        return keys;
     }
 
     public ClientConfig config() {
@@ -266,6 +271,7 @@ public final class CollinsClient {
         if (player == null || playback == null) {
             return;
         }
+        keys.tick();
         boolean canPlay = config.enabled() && NativeLibrary.status().loaded() && resolver != null;
         playback.setBudget(new PlaybackManager.Budget(canPlay ? config.maxActive() : 0, config.maxDistance()));
         Vec3 eye = player.getEyePosition(1f);

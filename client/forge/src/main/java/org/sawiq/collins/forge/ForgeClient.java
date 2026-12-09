@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.versions.mcp.MCPVersion;
@@ -17,11 +18,12 @@ final class ForgeClient {
     private ForgeClient() {
     }
 
-    static void init(String version) {
+    static void init(String version, FMLJavaModLoadingContext context) {
         CollinsClient client = CollinsClient.init(new Bridge(version));
         CollinsForge.setClientSink(client::onPayload);
 
         ForgeClientEvents.register(client);
+        ForgeClientEvents.registerKeys(context, client.keys().all());
         ForgeWorldRender.register(client);
     }
 

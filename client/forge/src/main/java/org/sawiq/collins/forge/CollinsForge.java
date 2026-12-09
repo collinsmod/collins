@@ -34,7 +34,7 @@ public final class CollinsForge {
         CHANNEL.addListener(CollinsForge::onPayload);
         ForgeServerSide.init(version);
         if (FMLEnvironment.dist == Dist.CLIENT) {
-            ForgeClient.init(version);
+            ForgeClient.init(version, context);
         }
     }
 

@@ -21,6 +21,7 @@ public final class CollinsFabricClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         CollinsClient client = CollinsClient.init(new Bridge());
+        client.keys().all().forEach(FabricCompat::registerKey);
 
         ClientPlayNetworking.registerGlobalReceiver(CollinsPayload.TYPE, (payload, context) -> client.onPayload(payload.data()));
         ClientPlayConnectionEvents.JOIN.register((handler, sender, minecraft) -> client.onJoin());

@@ -1,5 +1,9 @@
 package org.sawiq.collins.forge;
 
+import java.util.List;
+import net.minecraft.client.KeyMapping;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraftforge.client.event.ClientChatReceivedEvent;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -26,5 +30,9 @@ final class ForgeClientEvents {
                 event.getBoundChatType().name().getString(), event.getMessage().getString()));
         SystemMessageReceivedEvent.BUS.addListener(event ->
                 !event.isOverlay() && !client.allowChatMessage(null, event.getMessage().getString()));
+    }
+
+    static void registerKeys(FMLJavaModLoadingContext context, List<KeyMapping> keys) {
+        RegisterKeyMappingsEvent.getBus(context.getModBusGroup()).addListener(event -> keys.forEach(event::register));
     }
 }

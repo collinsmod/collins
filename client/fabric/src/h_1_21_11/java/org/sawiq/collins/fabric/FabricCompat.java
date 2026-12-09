@@ -1,5 +1,7 @@
 package org.sawiq.collins.fabric;
 
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.minecraft.client.KeyMapping;
 import java.util.function.Consumer;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.server.level.ServerPlayer;
@@ -29,5 +31,9 @@ final class FabricCompat {
 
     static void onPlayerChangedDimension(Consumer<ServerPlayer> action) {
         ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> action.accept(player));
+    }
+
+    static void registerKey(KeyMapping key) {
+        KeyBindingHelper.registerKeyBinding(key);
     }
 }

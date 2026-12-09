@@ -2,6 +2,8 @@ package org.sawiq.collins.mc.compat;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.resources.Identifier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -58,5 +60,13 @@ public final class McCompat {
     /** A player's name from their game profile. */
     public static String profileName(GameProfile profile) {
         return profile.name();
+    }
+
+    private static final KeyMapping.Category KEYS = KeyMapping.Category.register(
+            Identifier.fromNamespaceAndPath("collins", "collins"));
+
+    /** A key binding listed under Collins in the controls screen. */
+    public static KeyMapping keyMapping(String name, int key) {
+        return new KeyMapping(name, key, KEYS);
     }
 }
