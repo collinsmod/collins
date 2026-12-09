@@ -5,7 +5,8 @@ import java.security.MessageDigest
 
 val nativeRoot = rootProject.layout.projectDirectory.dir("native")
 val generated = layout.buildDirectory.dir("generated/natives")
-val distribution = providers.gradleProperty("collins.nativeDist")
+// Relative paths count from the repository root, where CI unpacks the natives.
+val distribution = providers.gradleProperty("collins.nativeDist").map { rootProject.file(it) }
 
 fun sha256(file: File): String =
     MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
@@ -25,7 +26,7 @@ val bundleNatives = tasks.register("bundleNatives") {
     description = "Copies the native media engine into the mod resources with a checksum manifest."
     inputs.files(nativeRoot.dir("target/release").asFileTree.matching { include("*collins_media.*") })
     if (distribution.isPresent) {
-        inputs.dir(distribution.get())
+        inputs.dir(distribution)
     } else {
         // cargo writes target/release through a hard link from target/release/deps, which Gradle's file
         // watcher does not notice, so a rebuilt engine would look unchanged. Copying it is cheap.
@@ -36,12 +37,13 @@ val bundleNatives = tasks.register("bundleNatives") {
         val out = generated.get().asFile.resolve("natives")
         out.deleteRecursively()
         if (distribution.isPresent) {
-            val dist = file(distribution.get())
+            val dist = distribution.get()
             dist.listFiles { f -> f.isDirectory }?.forEach { platformDir ->
                 val manifest = platformDir.resolve("manifest.txt")
                 require(manifest.exists()) { "Missing manifest.txt in $platformDir" }
                 val files = manifest.readLines().filter { it.isNotBlank() && !it.startsWith("#") }
-                    .map { platformDir.resolve(it.trim().split(Regex("\\s+"), 2)[1]) }
+                    // sha256sum in binary mode writes "<hash> *<file>".
+                    .map { platformDir.resolve(it.trim().split(Regex("\\s+"), 2)[1].removePrefix("*")) }
                 writePlatform(out.resolve(platformDir.name), files)
             }
             return@doLast
