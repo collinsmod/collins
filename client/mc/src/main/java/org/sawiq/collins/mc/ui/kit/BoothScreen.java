@@ -54,14 +54,24 @@ public abstract class BoothScreen extends CollinsScreen {
     @Override
     protected final void draw(UiCanvas canvas, int mouseX, int mouseY) {
         drawPanels(canvas, mouseX, mouseY);
-        for (Widget widget : widgets) {
-            widget.draw(canvas, font, mouseX, mouseY, widget == focused);
+        if (widgetsShown()) {
+            for (Widget widget : widgets) {
+                widget.draw(canvas, font, mouseX, mouseY, widget == focused);
+            }
         }
         drawOverlay(canvas, mouseX, mouseY);
     }
 
+    /** False while the controls are tucked away; hidden widgets neither draw nor take clicks. */
+    protected boolean widgetsShown() {
+        return true;
+    }
+
     @Override
     protected boolean onMouseDown(double x, double y, int button) {
+        if (!widgetsShown()) {
+            return false;
+        }
         for (int i = widgets.size() - 1; i >= 0; i--) {
             Widget widget = widgets.get(i);
             if (widget.contains(x, y) && widget.mouseDown(x, y, button)) {

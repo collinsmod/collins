@@ -7,7 +7,7 @@ import com.mojang.blaze3d.platform.InputConstants;
  * from 26.3). {@link InputConstants} always matches the codes the game's key events carry.
  */
 public enum UiKey {
-    ENTER, SPACE, BACKSPACE, DELETE, LEFT, RIGHT, UP, DOWN, HOME, END, SELECT_ALL, COPY, CUT, PASTE, OTHER;
+    ENTER, SPACE, BACKSPACE, DELETE, LEFT, RIGHT, UP, DOWN, HOME, END, F, SELECT_ALL, COPY, CUT, PASTE, OTHER;
 
     /** @param control Ctrl, or Cmd on macOS */
     public static UiKey of(int key, boolean control) {
@@ -51,6 +51,9 @@ public enum UiKey {
         }
         if (key == InputConstants.KEY_HOME) {
             return HOME;
+        }
+        if (key == InputConstants.KEY_F) {
+            return F;
         }
         return key == InputConstants.KEY_END ? END : OTHER;
     }

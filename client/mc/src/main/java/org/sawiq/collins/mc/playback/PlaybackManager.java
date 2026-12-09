@@ -108,7 +108,16 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
         Map<ScreenPlayer, ScreenPlayer.Activity> activity = new HashMap<>();
         int active = 0;
         int warm = 0;
+        for (ScreenPlayer player : players.values()) {
+            if (player.isFullscreen() && player.screen().media().isPresent() && budget.maxActive() > 0) {
+                activity.put(player, ScreenPlayer.Activity.ACTIVE);
+                active++;
+            }
+        }
         for (Candidate candidate : candidates) {
+            if (activity.containsKey(candidate.player())) {
+                continue;
+            }
             if (candidate.distance() <= budget.maxDistance() && active < budget.maxActive()) {
                 activity.put(candidate.player(), ScreenPlayer.Activity.ACTIVE);
                 active++;

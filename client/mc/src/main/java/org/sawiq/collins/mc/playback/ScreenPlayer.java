@@ -59,6 +59,7 @@ public final class ScreenPlayer implements AutoCloseable {
     private long failedAtMs;
     private long parkedAtMs;
     private boolean durationReported;
+    private boolean fullscreen;
     private double pitch = 1.0;
 
     public ScreenPlayer(PlayerContext context, ScreenState screen) {
@@ -97,6 +98,15 @@ public final class ScreenPlayer implements AutoCloseable {
     /** Height of the video track being played, 0 when none is open. */
     public int videoHeight() {
         return playback == null ? 0 : videoHeight;
+    }
+
+    /** While shown fullscreen the screen keeps playing wherever the player is, and its sound follows them. */
+    public void setFullscreen(boolean value) {
+        fullscreen = value;
+    }
+
+    public boolean isFullscreen() {
+        return fullscreen;
     }
 
     /** True while the screen waits for the network: resolving, opening or refilling after a seek. */
@@ -305,7 +315,8 @@ public final class ScreenPlayer implements AutoCloseable {
         if (playback == null) {
             return;
         }
-        double[] at = geometry.closestPoint(listenerX, listenerY, listenerZ);
+        double[] at = fullscreen ? new double[] {listenerX, listenerY, listenerZ}
+                : geometry.closestPoint(listenerX, listenerY, listenerZ);
         float gain = screen.settings().volume() * context.volume();
         playback.place(at[0], at[1], at[2], gain, screen.settings().hearRadius(), (float) pitch);
     }

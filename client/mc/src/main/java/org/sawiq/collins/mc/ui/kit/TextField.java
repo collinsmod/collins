@@ -103,7 +103,7 @@ public final class TextField extends Widget {
                 setText("");
             }
             case PASTE -> insert(Minecraft.getInstance().keyboardHandler.getClipboard().strip());
-            case SPACE, UP, DOWN, OTHER -> {
+            case SPACE, UP, DOWN, F, OTHER -> {
                 return false;
             }
         }

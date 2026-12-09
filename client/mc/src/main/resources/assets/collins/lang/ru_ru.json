@@ -109,5 +109,7 @@
   "collins.ui.setting.quality": "Предел качества",
   "collins.ui.setting.decode": "Аппаратное декодирование",
   "collins.ui.setting.invites": "Приглашения в чате",
-  "collins.ui.setting.proxy": "Прокси"
+  "collins.ui.setting.proxy": "Прокси",
+  "collins.ui.fullscreen": "На весь экран",
+  "collins.ui.exit_fullscreen": "Выйти (F)"
 }
