@@ -310,13 +310,17 @@ public final class ScreenPlayer implements AutoCloseable {
         playback.acquireFrame().ifPresent(texture::upload);
     }
 
-    /** Places this screen's sound for the listener; called every client tick while playing. */
-    public void placeAudio(double listenerX, double listenerY, double listenerZ) {
+    /**
+     * Places this screen's sound for the listener; called every client tick while playing.
+     *
+     * @param nearest the screen showing this video closest to the listener: this one, or one following it
+     */
+    public void placeAudio(double listenerX, double listenerY, double listenerZ, ScreenGeometry nearest) {
         if (playback == null) {
             return;
         }
         double[] at = fullscreen ? new double[] {listenerX, listenerY, listenerZ}
-                : geometry.closestPoint(listenerX, listenerY, listenerZ);
+                : nearest.closestPoint(listenerX, listenerY, listenerZ);
         float gain = screen.settings().volume() * context.volume();
         playback.place(at[0], at[1], at[2], gain, screen.settings().hearRadius(), (float) pitch);
     }

@@ -3,9 +3,11 @@ package org.sawiq.collins.mc.playback;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.sawiq.collins.client.screen.ScreenListener;
 import org.sawiq.collins.domain.screen.FitMode;
 import org.sawiq.collins.domain.screen.ScreenId;
@@ -30,6 +32,8 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
     private static final int ERROR_MARK = 0xFFE5574F;
     /** Screens up to this many times the decode distance stay warm instead of closing at once. */
     private static final double WARM_REACH = 1.25;
+    /** Screens whose timelines are this close show the same moment and can share one session. */
+    private static final long SAME_MOMENT_MS = 250;
 
     /** Limits that come from the player's settings. */
     public record Budget(int maxActive, double maxDistance) {
@@ -42,6 +46,9 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
     private final PlayerContext context;
     private final Map<ScreenId, ScreenPlayer> players = new HashMap<>();
     private Budget budget;
+    /** Screens that show their leader's picture instead of decoding themselves; rebuilt every tick. */
+    private final Map<ScreenPlayer, ScreenPlayer> following = new HashMap<>();
+    private final Set<ScreenPlayer> uploaded = new HashSet<>();
 
     public PlaybackManager(PlayerContext context, Budget budget) {
         this.context = context;
@@ -73,6 +80,8 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
     @Override
     public void onScreenRemoved(ScreenId id) {
         ScreenPlayer player = players.remove(id);
+        following.remove(player);
+        following.values().removeIf(leader -> leader == player);
         if (player != null) {
             player.close();
         }
@@ -80,6 +89,7 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
 
     @Override
     public void onScreensReset() {
+        following.clear();
         players.values().forEach(ScreenPlayer::close);
         players.clear();
     }
@@ -106,23 +116,33 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
         }
         candidates.sort(Comparator.comparingDouble(Candidate::score).reversed());
         Map<ScreenPlayer, ScreenPlayer.Activity> activity = new HashMap<>();
+        following.clear();
+        List<ScreenPlayer> leaders = new ArrayList<>();
         int active = 0;
         int warm = 0;
         for (ScreenPlayer player : players.values()) {
             if (player.isFullscreen() && player.screen().media().isPresent() && budget.maxActive() > 0) {
                 activity.put(player, ScreenPlayer.Activity.ACTIVE);
+                leaders.add(player);
                 active++;
             }
         }
         for (Candidate candidate : candidates) {
-            if (activity.containsKey(candidate.player())) {
+            ScreenPlayer player = candidate.player();
+            if (activity.containsKey(player)) {
                 continue;
             }
+            Optional<ScreenPlayer> leader = leaders.stream().filter(l -> showSameThing(l, player)).findFirst();
+            if (leader.isPresent()) {
+                following.put(player, leader.get());
+                continue;
+            }
+            leaders.add(player);
             if (candidate.distance() <= budget.maxDistance() && active < budget.maxActive()) {
-                activity.put(candidate.player(), ScreenPlayer.Activity.ACTIVE);
+                activity.put(player, ScreenPlayer.Activity.ACTIVE);
                 active++;
             } else if (warm < budget.maxActive()) {
-                activity.put(candidate.player(), ScreenPlayer.Activity.WARM);
+                activity.put(player, ScreenPlayer.Activity.WARM);
                 warm++;
             }
         }
@@ -130,8 +150,45 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
         for (ScreenPlayer player : players.values()) {
             double distance = Math.max(1, distanceTo(player.geometry(), viewer));
             player.tick(activity.getOrDefault(player, ScreenPlayer.Activity.OFF), pixelsPerBlockAtOne / distance);
-            player.placeAudio(viewer.x(), viewer.y(), viewer.z());
         }
+        for (ScreenPlayer player : players.values()) {
+            if (!following.containsKey(player)) {
+                player.placeAudio(viewer.x(), viewer.y(), viewer.z(), nearestShowing(player, viewer));
+            }
+        }
+    }
+
+    /**
+     * Whether {@code other} would show exactly what {@code leader} decodes: the same link, and the same moment of
+     * it (or both live). Such screens share one session and one texture instead of each holding a decoder.
+     */
+    private boolean showSameThing(ScreenPlayer leader, ScreenPlayer other) {
+        ScreenState a = leader.screen();
+        ScreenState b = other.screen();
+        if (other.isFullscreen() || !a.media().url().equals(b.media().url()) || !a.dimension().equals(b.dimension())) {
+            return false;
+        }
+        if (leader.resolved().map(r -> r.live()).orElse(false)) {
+            return true;
+        }
+        long apart = a.timeline().positionAt(context.nowMs(a)) - b.timeline().positionAt(context.nowMs(b));
+        return a.timeline().paused() == b.timeline().paused() && Math.abs(apart) <= SAME_MOMENT_MS;
+    }
+
+    /** Where the leader's sound comes from: the point of its own or a follower's screen closest to the player. */
+    private ScreenGeometry nearestShowing(ScreenPlayer leader, Viewer viewer) {
+        ScreenGeometry best = leader.geometry();
+        double bestDistance = distanceTo(best, viewer);
+        for (Map.Entry<ScreenPlayer, ScreenPlayer> entry : following.entrySet()) {
+            if (entry.getValue() == leader) {
+                double distance = distanceTo(entry.getKey().geometry(), viewer);
+                if (distance < bestDistance) {
+                    best = entry.getKey().geometry();
+                    bestDistance = distance;
+                }
+            }
+        }
+        return best;
     }
 
     /** Uploads due frames and draws every screen within {@code maxDistance}. Render thread. */
@@ -149,25 +206,30 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
             if (dx * dx + dy * dy + dz * dz > maxDistance * maxDistance) {
                 continue;
             }
-            player.uploadFrame();
-            drawScreen(canvas, player, cameraX, cameraY, cameraZ);
+            ScreenPlayer source = following.getOrDefault(player, player);
+            if (uploaded.add(source)) {
+                source.uploadFrame();
+            }
+            drawScreen(canvas, player, source, cameraX, cameraY, cameraZ);
         }
+        uploaded.clear();
     }
 
-    private void drawScreen(WorldCanvas canvas, ScreenPlayer player, double cameraX, double cameraY,
+    /** Draws {@code player}'s screen with the picture and state of {@code source}, its leader or itself. */
+    private void drawScreen(WorldCanvas canvas, ScreenPlayer player, ScreenPlayer source, double cameraX, double cameraY,
                             double cameraZ) {
         ScreenGeometry geometry = player.geometry();
-        var texture = player.texture();
+        var texture = source.texture();
         if (!texture.hasPicture() || !player.screen().media().isPresent()) {
-            int color = switch (player.phase()) {
+            int color = switch (source.phase()) {
                 case FAILED -> FAILED;
                 case RESOLVING, OPENING -> LOADING;
                 case IDLE, PLAYING -> BLACK;
             };
             QuadDrawer.drawSolid(canvas, geometry.fullQuad(cameraX, cameraY, cameraZ), color);
-            if (player.isLoading()) {
+            if (source.isLoading()) {
                 drawLoadingDots(canvas, geometry, cameraX, cameraY, cameraZ);
-            } else if (player.phase() == ScreenPlayer.Phase.FAILED) {
+            } else if (source.phase() == ScreenPlayer.Phase.FAILED) {
                 drawErrorMark(canvas, geometry, cameraX, cameraY, cameraZ);
             }
             return;
