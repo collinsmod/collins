@@ -4,6 +4,7 @@ pub mod av;
 pub mod ffi;
 pub mod hw;
 pub mod io;
+mod twitch_ads;
 
 /// Initialises libav logging once per process.
 pub fn init() {

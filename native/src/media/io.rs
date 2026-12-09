@@ -5,11 +5,12 @@
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::ffi::{CAV_SEEK_SIZE, CavIo};
+use super::twitch_ads;
 use crate::net::{HttpClient, HttpStream, redact};
 
 /// Shared state for every stream one input opens.
@@ -24,7 +25,12 @@ pub struct IoContext {
 enum Source {
     Http(HttpStream),
     File { file: File, size: u64 },
+    /// A playlist rewritten before the demuxer reads it.
+    Memory(Cursor<Vec<u8>>),
 }
+
+/// Twitch media playlists are small and refetched every few seconds; read them whole so ads can be cut out.
+const MAX_PLAYLIST_BYTES: u64 = 2 * 1024 * 1024;
 
 impl IoContext {
     fn open_source(&self, url: &str) -> Option<Source> {
@@ -40,6 +46,15 @@ impl IoContext {
         if url.starts_with("crypto+") {
             log::warn!("Encrypted HLS segments are not supported: {}", redact(url));
             return None;
+        }
+        if twitch_ads::is_twitch_playlist(url) {
+            return match self.client.get_text(url, &self.headers, MAX_PLAYLIST_BYTES) {
+                Ok(text) => Some(Source::Memory(Cursor::new(twitch_ads::strip_ads(&text).into_bytes()))),
+                Err(e) => {
+                    log::warn!("Could not load {}: {e}", redact(url));
+                    None
+                }
+            };
         }
         match HttpStream::open(self.client.clone(), url, self.headers.clone(), self.interrupted.clone()) {
             Ok(stream) => Some(Source::Http(stream)),
@@ -86,6 +101,7 @@ unsafe extern "C" fn io_read(stream: *mut c_void, buf: *mut u8, size: c_int) -> 
         let read = match source {
             Source::Http(http) => http.read(out),
             Source::File { file, .. } => file.read(out),
+            Source::Memory(cursor) => cursor.read(out),
         };
         match read {
             Ok(n) => n as c_int,
@@ -127,6 +143,23 @@ unsafe extern "C" fn io_seek(stream: *mut c_void, offset: i64, whence: c_int) ->
                     _ => return -1,
                 };
                 file.seek(from).map_or(-1, |p| p as i64)
+            }
+            Source::Memory(cursor) => {
+                let size = cursor.get_ref().len() as i64;
+                if whence == CAV_SEEK_SIZE {
+                    return size;
+                }
+                let target = match whence {
+                    0 => offset,
+                    1 => cursor.position() as i64 + offset,
+                    2 => size + offset,
+                    _ => return -1,
+                };
+                if target < 0 {
+                    return -1;
+                }
+                cursor.set_position(target as u64);
+                target
             }
         }
     }));
