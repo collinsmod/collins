@@ -30,10 +30,10 @@ jobs:
             os: ubuntu-22.04-arm
             library: libcollins_media.so
           - platform: macos-arm64
-            os: macos-14
+            os: macos-15
             library: libcollins_media.dylib
           - platform: macos-x64
-            os: macos-13
+            os: macos-15-intel
             library: libcollins_media.dylib
           - platform: windows-x64
             os: windows-latest
