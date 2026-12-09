@@ -16,6 +16,7 @@ import org.sawiq.collins.client.resolve.DirectResolver;
 import org.sawiq.collins.client.resolve.QualityPolicy;
 import org.sawiq.collins.client.resolve.ResolverChain;
 import org.sawiq.collins.client.resolve.platform.RuTubeResolver;
+import org.sawiq.collins.client.resolve.platform.ShareLinkResolver;
 import org.sawiq.collins.client.resolve.platform.TwitchResolver;
 import org.sawiq.collins.client.resolve.platform.VkResolver;
 import org.sawiq.collins.client.resolve.platform.YouTubeResolver;
@@ -149,7 +150,8 @@ public final class CollinsClient {
         }
         boolean plainHttp = connection != null && connection.features().contains(ServerFeature.PLAIN_HTTP_MEDIA);
         resolver = new ResolverChain(
-                List.of(new YouTubeResolver(), new VkResolver(), new RuTubeResolver(), new TwitchResolver(), new DirectResolver()),
+                List.of(new YouTubeResolver(), new VkResolver(), new RuTubeResolver(), new TwitchResolver(), new ShareLinkResolver(),
+                        new DirectResolver()),
                 new NativeHttpFetcher(config.network(plainHttp)),
                 System::currentTimeMillis);
     }
