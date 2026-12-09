@@ -89,6 +89,38 @@ public record ClientConfig(boolean enabled, float volume, int maxActive, double 
         }
     }
 
+    public ClientConfig withEnabled(boolean value) {
+        return new ClientConfig(value, volume, maxActive, maxDistance, maxHeight, hardwareDecode, proxy, invites);
+    }
+
+    public ClientConfig withVolume(float value) {
+        return new ClientConfig(enabled, value, maxActive, maxDistance, maxHeight, hardwareDecode, proxy, invites);
+    }
+
+    public ClientConfig withMaxActive(int value) {
+        return new ClientConfig(enabled, volume, value, maxDistance, maxHeight, hardwareDecode, proxy, invites);
+    }
+
+    public ClientConfig withMaxDistance(double value) {
+        return new ClientConfig(enabled, volume, maxActive, value, maxHeight, hardwareDecode, proxy, invites);
+    }
+
+    public ClientConfig withMaxHeight(int value) {
+        return new ClientConfig(enabled, volume, maxActive, maxDistance, value, hardwareDecode, proxy, invites);
+    }
+
+    public ClientConfig withHardwareDecode(MediaDescriptor.HardwareDecode value) {
+        return new ClientConfig(enabled, volume, maxActive, maxDistance, maxHeight, value, proxy, invites);
+    }
+
+    public ClientConfig withProxy(String value) {
+        return new ClientConfig(enabled, volume, maxActive, maxDistance, maxHeight, hardwareDecode, value, invites);
+    }
+
+    public ClientConfig withInvites(boolean value) {
+        return new ClientConfig(enabled, volume, maxActive, maxDistance, maxHeight, hardwareDecode, proxy, value);
+    }
+
     public MediaDescriptor.NetworkSettings network(boolean allowPlainHttp) {
         return new MediaDescriptor.NetworkSettings(proxy, allowPlainHttp, false);
     }

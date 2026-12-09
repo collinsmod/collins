@@ -23,6 +23,7 @@ import org.sawiq.collins.mc.CollinsClient;
 import org.sawiq.collins.mc.compat.GuiAccess;
 import org.sawiq.collins.mc.compat.McCompat;
 import org.sawiq.collins.mc.ui.EditorScreen;
+import org.sawiq.collins.mc.ui.SettingsScreen;
 import org.sawiq.collins.protocol.action.ScreenAction;
 import org.sawiq.collins.protocol.model.ScreenState;
 import org.sawiq.collins.server.command.SelectionStore;
@@ -53,6 +54,7 @@ public final class LocalCommands<S> {
                 .then(literal("pos2").executes(ctx -> corner(ctx.getSource(), 2)))
                 .then(literal("create").then(nameArg().executes(ctx -> create(ctx.getSource(), name(ctx)))))
                 .then(literal("list").executes(ctx -> list(ctx.getSource())))
+                .then(literal("settings").executes(ctx -> openSettings()))
                 .then(literal("edit").then(nameArg().executes(ctx -> withScreen(ctx, screen -> edit(screen)))))
                 .then(literal("remove").then(nameArg().executes(ctx -> act(ctx, new ScreenAction.Delete()))))
                 .then(literal("play").then(nameArg().executes(ctx -> act(ctx, new ScreenAction.Play()))))
@@ -190,6 +192,12 @@ public final class LocalCommands<S> {
         Minecraft minecraft = Minecraft.getInstance();
         client.localScreens().ifPresent(local ->
                 minecraft.execute(() -> GuiAccess.setScreen(EditorScreen.forPersonal(local, ScreenState.of(screen)))));
+        return 1;
+    }
+
+    private int openSettings() {
+        // The chat screen closes after the command runs; open ours after that.
+        Minecraft.getInstance().execute(() -> GuiAccess.setScreen(new SettingsScreen(null)));
         return 1;
     }
 

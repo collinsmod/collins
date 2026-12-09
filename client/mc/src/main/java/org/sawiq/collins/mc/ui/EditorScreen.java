@@ -1,10 +1,11 @@
 package org.sawiq.collins.mc.ui;
 
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import org.sawiq.collins.client.net.ClientConnection;
 import org.sawiq.collins.domain.media.MediaRef;
@@ -13,10 +14,18 @@ import org.sawiq.collins.domain.screen.FitMode;
 import org.sawiq.collins.domain.screen.ScreenSettings;
 import org.sawiq.collins.mc.CollinsClient;
 import org.sawiq.collins.mc.compat.GuiAccess;
-import org.sawiq.collins.mc.compat.CollinsScreen;
 import org.sawiq.collins.mc.compat.UiCanvas;
 import org.sawiq.collins.mc.local.LocalScreens;
 import org.sawiq.collins.mc.playback.ScreenPlayer;
+import org.sawiq.collins.mc.ui.kit.BoothScreen;
+import org.sawiq.collins.mc.ui.kit.Button;
+import org.sawiq.collins.mc.ui.kit.Segmented;
+import org.sawiq.collins.mc.ui.kit.Slider;
+import org.sawiq.collins.mc.ui.kit.TextField;
+import org.sawiq.collins.mc.ui.kit.Theme;
+import org.sawiq.collins.mc.ui.kit.Timeline;
+import org.sawiq.collins.mc.ui.kit.UiKey;
+import org.sawiq.collins.mc.ui.kit.Widget;
 import org.sawiq.collins.protocol.action.ActionKind;
 import org.sawiq.collins.protocol.action.ScreenAction;
 import org.sawiq.collins.protocol.model.ScreenState;
@@ -24,36 +33,39 @@ import org.sawiq.collins.protocol.packet.ResultCode;
 import org.sawiq.collins.protocol.packet.clientbound.ClientboundPackets;
 
 /**
- * Editor for one server screen, opened with Shift + right click.
+ * Control deck for one screen, opened with Shift + right click.
  *
- * <p>The server decided which actions this player may use; buttons for the rest are disabled. Every change is
- * sent with the revision shown here, so a stale editor gets a conflict instead of overwriting newer edits.
+ * <p>The deck sits at the bottom so the screen itself stays in view while it is being controlled. The server
+ * decided which actions this player may use; controls for the rest are disabled. Every change is sent with the
+ * revision shown here, so a stale editor gets a conflict instead of overwriting newer edits.
  */
-public final class EditorScreen extends CollinsScreen {
+public final class EditorScreen extends BoothScreen {
 
-    private static final int PANEL_WIDTH = 330;
-    private static final int ROW = 24;
-    private static final int TEXT = 0xFFE6E6EA;
-    private static final int MUTED = 0xFF9A9AA6;
-    private static final int ERROR = 0xFFFF6B6B;
-    private static final int PANEL = 0xE0141418;
-    private static final int ACCENT = 0xFF6366F1;
+    private static final int PAD = 10;
+    private static final int DECK_HEIGHT = 148;
+    private static final long MESSAGE_MS = 5_000;
+    private static final long SEEK_STEP_MS = 5_000;
+    private static final long SEEK_LONG_STEP_MS = 15_000;
 
     private final ScreenEditing editing;
     private final Set<ActionKind> allowed;
     private ScreenState state;
-    private EditBox urlField;
-    private Component message = Component.empty();
+    private TextField urlField;
+    private Timeline timeline;
+    private String message = "";
     private boolean messageIsError;
+    private long messageAtMs;
+    private int deckX;
+    private int deckY;
+    private int deckWidth;
 
-    private EditorScreen(ScreenEditing editing, ScreenState state, Set<ActionKind> allowed, Component denied) {
+    private EditorScreen(ScreenEditing editing, ScreenState state, Set<ActionKind> allowed, String denied) {
         super(Component.translatable("collins.editor.title"));
         this.editing = editing;
         this.state = state;
         this.allowed = Set.copyOf(allowed);
         if (denied != null) {
-            this.message = denied;
-            this.messageIsError = true;
+            showMessage(denied, true);
         }
     }
 
@@ -61,7 +73,7 @@ public final class EditorScreen extends CollinsScreen {
     public static EditorScreen forServer(ClientConnection connection, ClientboundPackets.EditorOpened opened) {
         if (opened.result() != ResultCode.OK || opened.view().isEmpty()) {
             return new EditorScreen(ScreenEditing.server(connection), null, Set.of(),
-                    Component.translatable("collins.error." + opened.result().name().toLowerCase(Locale.ROOT)));
+                    I18n.get("collins.error." + opened.result().name().toLowerCase(Locale.ROOT)));
         }
         var view = opened.view().get();
         return new EditorScreen(ScreenEditing.server(connection), view.screen(), view.allowedActions(), null);
@@ -73,138 +85,258 @@ public final class EditorScreen extends CollinsScreen {
     }
 
     @Override
-    protected void init() {
+    protected void layout() {
         if (state == null) {
-            addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
-                    .bounds(width / 2 - 50, height / 2 + 20, 100, 20).build());
+            add(new Button(I18n.get("gui.done"), Button.Style.SECONDARY, this::onClose))
+                    .at(width / 2 - 50, height / 2 + 12, 100, Theme.CONTROL);
             return;
         }
-        int left = (width - PANEL_WIDTH) / 2;
-        int top = height / 2 - 80;
+        deckWidth = Math.min(width - 16, 480);
+        deckX = (width - deckWidth) / 2;
+        deckY = height - DECK_HEIGHT - 8;
+        int left = deckX + PAD;
+        int right = deckX + deckWidth - PAD;
+        int inner = right - left;
 
-        urlField = new EditBox(font, left, top + ROW, PANEL_WIDTH - 84, 20, Component.translatable("collins.editor.url"));
-        urlField.setMaxLength(2048);
-        urlField.setValue(state.media().url());
-        urlField.setHint(Component.translatable("collins.editor.url_hint"));
-        addRenderableWidget(urlField);
-        addShowButton(left + PANEL_WIDTH - 80, top + ROW);
+        timeline = add(new Timeline(this::positionMs, this::durationMs, ms -> perform(new ScreenAction.Seek(ms))));
+        timeline.at(left + 38, deckY + 30, inner - 76, 10);
+        timeline.setEnabled(allowed.contains(ActionKind.SEEK) && !isLive());
 
-        int y = top + ROW * 2 + 4;
-        int w = (PANEL_WIDTH - 12) / 4;
-        addAction(Button.builder(Component.literal("−10s"), b -> seekBy(-10_000)).bounds(left, y, w, 20).build(), ActionKind.SEEK);
-        addAction(Button.builder(Component.translatable("collins.editor.play_pause"), b -> togglePause())
-                .bounds(left + w + 4, y, w, 20).build(), ActionKind.PLAY);
-        addAction(Button.builder(Component.translatable("collins.editor.stop"), b -> perform(new ScreenAction.Stop()))
-                .bounds(left + (w + 4) * 2, y, w, 20).build(), ActionKind.STOP);
-        addAction(Button.builder(Component.literal("+10s"), b -> seekBy(10_000)).bounds(left + (w + 4) * 3, y, w, 20).build(), ActionKind.SEEK);
+        layoutTransport(left, right, deckY + 48);
 
-        y += ROW;
-        addAction(Button.builder(modeLabel(), b -> cycleMode()).bounds(left, y, w * 2 + 4, 20).build(), ActionKind.SET_MODE);
-        addAction(Button.builder(Component.literal("−"), b -> changeVolume(-0.1f)).bounds(left + (w + 4) * 2, y, 30, 20).build(),
-                ActionKind.SET_SETTINGS);
-        addAction(Button.builder(Component.literal("+"), b -> changeVolume(0.1f))
-                .bounds(left + PANEL_WIDTH - 30, y, 30, 20).build(), ActionKind.SET_SETTINGS);
+        urlField = add(new TextField(I18n.get("collins.editor.url_hint"), 2048, url -> setMedia()));
+        urlField.at(left, deckY + 74, inner - 86, Theme.CONTROL);
+        urlField.setText(state.media().url());
+        addShowButton(right - 82, deckY + 74);
 
-        y += ROW;
-        addAction(Button.builder(fitLabel(), b -> cycleFit()).bounds(left, y, w, 20).build(), ActionKind.SET_SETTINGS);
-        addAction(Button.builder(loopLabel(), b -> perform(new ScreenAction.SetLoop(!state.timeline().loop())))
-                .bounds(left + w + 4, y, w, 20).build(), ActionKind.SET_LOOP);
-        addAction(Button.builder(Component.translatable("collins.editor.delete"), b -> confirmDelete())
-                .bounds(left + PANEL_WIDTH - w, y, w, 20).build(), ActionKind.DELETE);
+        int row = deckY + 100;
+        int modeWidth = inner * 11 / 20;
+        PlaybackMode[] modes = PlaybackMode.values();
+        allowedOnly(add(new Segmented(
+                List.of(modes).stream().map(m -> I18n.get("collins.ui.mode." + m.name().toLowerCase(Locale.ROOT))).toList(),
+                () -> state.mode().ordinal(), i -> perform(new ScreenAction.SetMode(modes[i]))))
+                .at(left, row, modeWidth, Theme.CONTROL), ActionKind.SET_MODE);
+        int fitWidth = (inner - modeWidth - 8) * 3 / 5;
+        allowedOnly(add(new Button(() -> I18n.get("collins.fit." + state.settings().fit().name().toLowerCase(Locale.ROOT)),
+                Button.Style.SECONDARY, this::cycleFit)).at(left + modeWidth + 4, row, fitWidth, Theme.CONTROL), ActionKind.SET_SETTINGS);
+        allowedOnly(add(new Button(I18n.get("collins.ui.loop"), Button.Style.SECONDARY,
+                () -> perform(new ScreenAction.SetLoop(!state.timeline().loop())))
+                .selectedWhen(() -> state.timeline().loop()))
+                .at(left + modeWidth + fitWidth + 8, row, right - (left + modeWidth + fitWidth + 8), Theme.CONTROL), ActionKind.SET_LOOP);
+
+        int footer = deckY + 124;
+        allowedOnly(add(new Button(I18n.get("collins.editor.delete"), Button.Style.DANGER, this::confirmDelete))
+                .at(right - 60, footer, 60, Theme.CONTROL), ActionKind.DELETE);
+        add(new Button(I18n.get("collins.ui.settings"), Button.Style.GHOST, () -> GuiAccess.setScreen(new SettingsScreen(this))))
+                .at(right - 136, footer, 72, Theme.CONTROL);
         if (editing.isPersonal()) {
-            addRenderableWidget(Button.builder(Component.translatable("collins.editor.invite"), b -> invite())
-                    .bounds(left + (w + 4) * 2, y, w, 20).build());
+            add(new Button(I18n.get("collins.editor.invite"), Button.Style.GHOST, this::invite))
+                    .at(right - 212, footer, 72, Theme.CONTROL);
         }
+    }
 
-        addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
-                .bounds(left + PANEL_WIDTH / 2 - 50, top + ROW * 6 + 8, 100, 20).build());
+    private void layoutTransport(int left, int right, int row) {
+        allowedOnly(add(new Button("-10", Button.Style.SECONDARY, () -> seekBy(-10_000))).at(left, row, 30, Theme.CONTROL),
+                ActionKind.SEEK);
+        allowedOnly(add(new Button(() -> state.timeline().paused() ? "▶" : "❚❚", Button.Style.PRIMARY, this::togglePause))
+                .at(left + 34, row, 42, Theme.CONTROL), ActionKind.PLAY);
+        allowedOnly(add(new Button("+10", Button.Style.SECONDARY, () -> seekBy(10_000))).at(left + 80, row, 30, Theme.CONTROL),
+                ActionKind.SEEK);
+        allowedOnly(add(new Button("■", Button.Style.SECONDARY, () -> perform(new ScreenAction.Stop())))
+                .at(left + 114, row, 24, Theme.CONTROL), ActionKind.STOP);
+        int sliderWidth = Math.min(160, right - left - 150);
+        allowedOnly(add(new Slider(0, ScreenSettings.MAX_VOLUME, 0.05, () -> state.settings().volume(),
+                v -> I18n.get("collins.editor.volume", Math.round(v * 100)), this::setVolume))
+                .at(right - sliderWidth, row, sliderWidth, Theme.CONTROL), ActionKind.SET_SETTINGS);
     }
 
     /** "Show" for editors; "Ask to show" for players who may only request a share. */
     private void addShowButton(int x, int y) {
         if (allowed.contains(ActionKind.SET_MEDIA) || !editing.canRequestShare()) {
-            addAction(Button.builder(Component.translatable("collins.editor.show"), b -> setMedia())
-                    .bounds(x, y, 80, 20).build(), ActionKind.SET_MEDIA);
+            allowedOnly(add(new Button(I18n.get("collins.editor.show"), Button.Style.PRIMARY, this::setMedia))
+                    .at(x, y, 82, Theme.CONTROL), ActionKind.SET_MEDIA);
             return;
         }
-        addRenderableWidget(Button.builder(Component.translatable("collins.editor.ask"), b -> requestShare())
-                .bounds(x, y, 80, 20).build());
+        add(new Button(I18n.get("collins.editor.ask"), Button.Style.PRIMARY, this::requestShare)).at(x, y, 82, Theme.CONTROL);
     }
 
-    private void addAction(Button button, ActionKind kind) {
-        button.active = allowed.contains(kind);
-        addRenderableWidget(button);
-    }
-
-    @Override
-    protected void drawBehindWidgets(UiCanvas canvas) {
-        refreshState();
-        int left = (width - PANEL_WIDTH) / 2;
-        int top = height / 2 - 80;
-        canvas.fill(left - 10, top - 10, left + PANEL_WIDTH + 10, top + ROW * 7 + 6, PANEL);
-        canvas.fill(left - 10, top - 10, left + PANEL_WIDTH + 10, top - 8, ACCENT);
+    private <T extends Widget> T allowedOnly(T widget, ActionKind kind) {
+        widget.setEnabled(widget.isEnabled() && allowed.contains(kind));
+        return widget;
     }
 
     @Override
-    protected void drawOverWidgets(UiCanvas canvas) {
-        int left = (width - PANEL_WIDTH) / 2;
-        int top = height / 2 - 80;
+    protected void drawBackdrop(UiCanvas canvas) {
+        int from = state == null ? 0 : deckY - 40;
+        Theme.fade(canvas, 0, from, width, height, 0x00000000, 0xB0050608);
+    }
+
+    @Override
+    protected void drawPanels(UiCanvas canvas, int mouseX, int mouseY) {
         if (state == null) {
-            canvas.centeredText(font, message, width / 2, height / 2 - 10, ERROR);
+            Theme.box(canvas, width / 2 - 130, height / 2 - 30, width / 2 + 130, height / 2 + 40, Theme.GRAPHITE);
+            String text = font.plainSubstrByWidth(message, 240);
+            canvas.text(font, text, (width - font.width(text)) / 2, height / 2 - 10, Theme.DANGER);
             return;
         }
-        canvas.text(font, state.name(), left, top + 2, TEXT);
-        canvas.text(font, statusLine(), left + 120, top + 2, MUTED);
-        int volume = Math.round(state.settings().volume() * 100);
-        int volumeX = left + (PANEL_WIDTH - 12) / 4 * 2 + 8 + 34;
-        canvas.text(font, Component.translatable("collins.editor.volume", volume), volumeX, top + ROW * 3 + 10, TEXT);
-        canvas.text(font, playerLine(), left, top + ROW * 5 + 4, MUTED);
-        canvas.text(font, message, left, top + ROW * 5 + 16, messageIsError ? ERROR : MUTED);
+        refreshState();
+        Theme.box(canvas, deckX, deckY, deckX + deckWidth, deckY + DECK_HEIGHT, Theme.GRAPHITE);
+        int left = deckX + PAD;
+        int right = deckX + deckWidth - PAD;
+
+        canvas.text(font, font.plainSubstrByWidth(state.name(), deckWidth / 2), left, deckY + 10, Theme.TEXT);
+        drawStatus(canvas, right, deckY + 8);
+
+        int timeY = deckY + 31;
+        if (isLive()) {
+            canvas.text(font, I18n.get("collins.ui.status.live"), left, timeY, Theme.DANGER);
+        } else {
+            canvas.text(font, Timeline.formatTime(timeline.shownMs()), left, timeY, Theme.MUTED);
+            String total = state.timeline().hasKnownDuration() ? Timeline.formatTime(durationMs()) : "--:--";
+            canvas.text(font, total, right - font.width(total), timeY, Theme.MUTED);
+        }
+        canvas.fill(left, deckY + 95, right, deckY + 96, Theme.LINE);
+    }
+
+    @Override
+    protected void drawOverlay(UiCanvas canvas, int mouseX, int mouseY) {
+        if (state == null) {
+            return;
+        }
+        int left = deckX + PAD;
+        int footerY = deckY + 129;
+        int room = deckWidth - PAD * 2 - (editing.isPersonal() ? 220 : 144);
+        boolean fresh = System.currentTimeMillis() - messageAtMs < MESSAGE_MS && !message.isEmpty();
+        String line = fresh ? message : infoLine();
+        int color = fresh && messageIsError ? Theme.DANGER : Theme.MUTED;
+        canvas.text(font, font.plainSubstrByWidth(line, room), left, footerY, color);
+    }
+
+    /** Coloured dot plus word, top right: the state is never told by colour alone. */
+    private void drawStatus(UiCanvas canvas, int right, int y) {
+        Optional<ScreenPlayer> player = player();
+        String key;
+        int color;
+        if (!state.media().isPresent()) {
+            key = "idle";
+            color = Theme.FAINT;
+        } else if (player.map(p -> p.phase() == ScreenPlayer.Phase.FAILED).orElse(false)) {
+            key = "failed";
+            color = Theme.DANGER;
+        } else if (player.map(ScreenPlayer::isLoading).orElse(false)) {
+            key = "loading";
+            color = Theme.WARN;
+        } else if (state.timeline().paused()) {
+            key = "paused";
+            color = Theme.MUTED;
+        } else {
+            key = "playing";
+            color = Theme.GOOD;
+        }
+        String label = I18n.get("collins.ui.status." + key);
+        int labelX = right - font.width(label) - 6;
+        Theme.box(canvas, labelX - 12, y, right, y + 12, Theme.RAISED);
+        canvas.fill(labelX - 7, y + 4, labelX - 3, y + 8, color);
+        canvas.text(font, label, labelX, y + 2, Theme.TEXT);
+    }
+
+    private String infoLine() {
+        Optional<ScreenPlayer> player = player();
+        if (player.isPresent() && player.get().phase() == ScreenPlayer.Phase.FAILED) {
+            return I18n.get("collins.editor.failed", player.get().error());
+        }
+        if (!allowed.contains(ActionKind.SET_MEDIA) && !allowed.contains(ActionKind.PLAY)) {
+            return I18n.get("collins.ui.read_only");
+        }
+        String source = player.flatMap(ScreenPlayer::resolved).map(r -> platformName(r.platform())).orElse("");
+        int height = player.map(ScreenPlayer::videoHeight).orElse(0);
+        if (source.isEmpty()) {
+            return I18n.get("collins.ui.shortcuts");
+        }
+        return height > 0 ? source + " · " + height + "p" : source;
+    }
+
+    private static String platformName(String platform) {
+        return switch (platform) {
+            case "youtube" -> "YouTube";
+            case "vk" -> "VK Video";
+            case "rutube" -> "RuTube";
+            case "twitch" -> "Twitch";
+            case "" -> "";
+            default -> platform.substring(0, 1).toUpperCase(Locale.ROOT) + platform.substring(1);
+        };
+    }
+
+    private Optional<ScreenPlayer> player() {
+        return CollinsClient.get().flatMap(CollinsClient::playback).flatMap(p -> p.player(state.id()));
+    }
+
+    private boolean isLive() {
+        return player().flatMap(ScreenPlayer::resolved).map(r -> r.live()).orElse(false);
+    }
+
+    private long positionMs() {
+        var time = state.timeline();
+        long position = time.positionAt(editing.nowMs());
+        return time.hasKnownDuration() ? Math.min(position, time.durationMs()) : position;
+    }
+
+    private long durationMs() {
+        return state.timeline().hasKnownDuration() ? state.timeline().durationMs() : 0;
     }
 
     private void refreshState() {
-        if (state != null) {
-            editing.current(state.id()).ifPresent(latest -> {
-                if (latest.revision() > state.revision()) {
-                    state = latest;
-                }
-            });
+        editing.current(state.id()).ifPresent(latest -> {
+            if (latest.revision() > state.revision()) {
+                state = latest;
+            }
+        });
+    }
+
+    @Override
+    protected boolean onScreenKey(UiKey key, boolean shift) {
+        if (state == null || isTyping()) {
+            return false;
+        }
+        long step = shift ? SEEK_LONG_STEP_MS : SEEK_STEP_MS;
+        switch (key) {
+            case SPACE -> runIf(ActionKind.PLAY, this::togglePause);
+            case LEFT -> runIf(ActionKind.SEEK, () -> seekBy(-step));
+            case RIGHT -> runIf(ActionKind.SEEK, () -> seekBy(step));
+            case UP -> runIf(ActionKind.SET_SETTINGS, () -> setVolume(state.settings().volume() + 0.1));
+            case DOWN -> runIf(ActionKind.SET_SETTINGS, () -> setVolume(state.settings().volume() - 0.1));
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void runIf(ActionKind kind, Runnable action) {
+        if (allowed.contains(kind)) {
+            action.run();
         }
     }
 
-    private String statusLine() {
-        long position = state.timeline().positionAt(editing.nowMs());
-        String time = formatTime(position) + (state.timeline().hasKnownDuration() ? " / " + formatTime(state.timeline().durationMs()) : "");
-        return (state.timeline().paused() ? "⏸ " : "▶ ") + time;
-    }
-
-    private Component playerLine() {
-        return CollinsClient.get().flatMap(c -> c.playback()).flatMap(p -> p.player(state.id())).map(player -> {
-            if (player.phase() == ScreenPlayer.Phase.FAILED) {
-                return (Component) Component.translatable("collins.editor.failed", player.error());
-            }
-            String quality = player.texture().hasPicture() ? player.texture().width() + "×" + player.texture().height() : "";
-            String platform = player.resolved().map(r -> r.platform()).orElse("");
-            return (Component) Component.translatable("collins.editor.phase." + player.phase().name().toLowerCase(Locale.ROOT),
-                    platform, quality);
-        }).orElse(Component.empty());
-    }
-
     private void setMedia() {
-        String url = urlField.getValue().strip();
+        if (!allowed.contains(ActionKind.SET_MEDIA)) {
+            requestShare();
+            return;
+        }
+        String url = urlField.text().strip();
         perform(new ScreenAction.SetMedia(url.isEmpty() ? MediaRef.NONE : MediaRef.of(url)));
     }
 
     private void requestShare() {
-        String url = urlField.getValue().strip();
+        String url = urlField.text().strip();
         if (url.isEmpty()) {
-            showResult(ResultCode.INVALID, "collins.error.url.empty");
+            showMessage(I18n.get("collins.error.url.empty"), true);
             return;
         }
         editing.requestShare(state.id(), MediaRef.of(url)).thenAccept(result -> minecraft.execute(() -> {
             showResult(result.code(), result.messageKey());
             if (result.code() == ResultCode.OK) {
-                message = Component.translatable("collins.share.sent");
+                showMessage(I18n.get("collins.share.sent"), false);
             }
         }));
     }
@@ -214,12 +346,11 @@ public final class EditorScreen extends CollinsScreen {
     }
 
     private void seekBy(long deltaMs) {
-        perform(new ScreenAction.Seek(Math.max(0, state.timeline().positionAt(editing.nowMs()) + deltaMs)));
-    }
-
-    private void cycleMode() {
-        PlaybackMode[] modes = PlaybackMode.values();
-        perform(new ScreenAction.SetMode(modes[(state.mode().ordinal() + 1) % modes.length]));
+        long target = Math.max(0, positionMs() + deltaMs);
+        if (state.timeline().hasKnownDuration()) {
+            target = Math.min(target, state.timeline().durationMs());
+        }
+        perform(new ScreenAction.Seek(target));
     }
 
     private void cycleFit() {
@@ -228,9 +359,11 @@ public final class EditorScreen extends CollinsScreen {
         perform(new ScreenAction.SetSettings(settings.withFit(fits[(settings.fit().ordinal() + 1) % fits.length])));
     }
 
-    private void changeVolume(float delta) {
-        ScreenSettings settings = state.settings();
-        perform(new ScreenAction.SetSettings(settings.withVolume(Math.round((settings.volume() + delta) * 10) / 10f)));
+    private void setVolume(double volume) {
+        float rounded = Math.round(Math.clamp(volume, 0, ScreenSettings.MAX_VOLUME) * 20) / 20f;
+        if (rounded != state.settings().volume()) {
+            perform(new ScreenAction.SetSettings(state.settings().withVolume(rounded)));
+        }
     }
 
     private void confirmDelete() {
@@ -239,55 +372,33 @@ public final class EditorScreen extends CollinsScreen {
 
     private void perform(ScreenAction action) {
         editing.perform(state.id(), state.revision(), action).thenAccept(result -> minecraft.execute(() -> {
-            showResult(result.code(), result.messageKey());
             if (action instanceof ScreenAction.Delete && result.code() == ResultCode.OK) {
                 onClose();
-            } else {
-                rebuildWidgets();
+                return;
+            }
+            if (result.code() != ResultCode.OK) {
+                showResult(result.code(), result.messageKey());
             }
         }));
     }
 
     private void showResult(ResultCode code, String key) {
-        messageIsError = code != ResultCode.OK;
         if (code == ResultCode.OK) {
-            message = Component.translatable("collins.editor.saved");
+            showMessage(I18n.get("collins.editor.saved"), false);
         } else if (!key.isEmpty()) {
-            message = Component.translatable(key);
+            showMessage(I18n.get(key), true);
         } else {
-            message = Component.translatable("collins.error." + code.name().toLowerCase(Locale.ROOT));
+            showMessage(I18n.get("collins.error." + code.name().toLowerCase(Locale.ROOT)), true);
         }
     }
 
+    private void showMessage(String text, boolean error) {
+        message = text;
+        messageIsError = error;
+        messageAtMs = System.currentTimeMillis();
+    }
+
     private void invite() {
-        CollinsClient.get().ifPresent(client -> {
-            message = client.invites().send(state);
-            messageIsError = false;
-        });
-    }
-
-    private Component modeLabel() {
-        return Component.translatable("collins.editor.mode", Component.translatable("collins.mode." + state.mode().name().toLowerCase(Locale.ROOT)));
-    }
-
-    private Component fitLabel() {
-        return Component.translatable("collins.fit." + state.settings().fit().name().toLowerCase(Locale.ROOT));
-    }
-
-    private Component loopLabel() {
-        return Component.translatable(state.timeline().loop() ? "collins.editor.loop_on" : "collins.editor.loop_off");
-    }
-
-    static String formatTime(long ms) {
-        long seconds = Math.max(0, ms / 1000);
-        long hours = seconds / 3600;
-        long minutes = seconds / 60 % 60;
-        long secs = seconds % 60;
-        return hours > 0 ? "%d:%02d:%02d".formatted(hours, minutes, secs) : "%d:%02d".formatted(minutes, secs);
-    }
-
-    @Override
-    public boolean isPauseScreen() {
-        return false;
+        CollinsClient.get().ifPresent(client -> showMessage(client.invites().send(state).getString(), false));
     }
 }
