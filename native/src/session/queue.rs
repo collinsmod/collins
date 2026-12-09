@@ -69,6 +69,13 @@ impl<T> BoundedQueue<T> {
         self.changed.notify_all();
     }
 
+    /// Runs `f` on the queued items under the lock and wakes waiters afterwards.
+    pub fn with_items<R>(&self, f: impl FnOnce(&mut VecDeque<T>) -> R) -> R {
+        let result = f(&mut self.lock());
+        self.changed.notify_all();
+        result
+    }
+
     pub fn len(&self) -> usize {
         self.lock().len()
     }

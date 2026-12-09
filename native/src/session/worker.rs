@@ -152,7 +152,10 @@ fn read_loop(shared: &Shared, input: &mut Input, video_stream: Option<i32>, audi
     let mut at_end = false;
     while !shared.is_stopped() && shared.state.load(Ordering::SeqCst) != STATE_FAILED {
         let current = shared.generation.load(Ordering::SeqCst);
-        if current != generation {
+        if current != generation && shared.alias.load(Ordering::SeqCst) == generation && current == generation + 1 {
+            // The seek was served from what this reader already queued; carry on reading where it was.
+            generation = current;
+        } else if current != generation {
             generation = current;
             let target = shared.seek_target_us.load(Ordering::SeqCst);
             if let Err(e) = input.seek(super::input_position(target, shared.info().duration_us)) {
@@ -246,12 +249,18 @@ fn run_video(shared: Arc<Shared>, mut decoder: VideoDecoder, rgba: Option<RgbaOu
     let mut progress = VideoProgress::default();
     while let Some(item) = shared.video_packets.pop(&shared.stop) {
         let current = shared.generation.load(Ordering::SeqCst);
-        let (packet, generation) = match item {
+        let (packet, tagged) = match item {
             VideoItem::Packet(packet, generation) => (Some(packet), generation),
             VideoItem::End(generation) => (None, generation),
         };
+        let generation = shared.effective(tagged);
         if generation != current {
             continue;
+        }
+        if tagged != generation && decoder_generation == tagged {
+            // A seek inside the buffer: the stream goes on unbroken, so the decoder keeps its state.
+            decoder_generation = generation;
+            progress = VideoProgress::default();
         }
         if generation != decoder_generation {
             decoder.flush();

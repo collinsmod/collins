@@ -6,6 +6,10 @@
 //! Seeking bumps a generation counter. Packets, frames and samples carry the generation they were produced
 //! in, and anything from an older generation is dropped wherever it is found. That makes a seek take effect
 //! immediately without stopping threads.
+//!
+//! A seek to a point already downloaded skips the network: the queued packets from the last keyframe before
+//! the target on are kept, and their generation becomes an alias that still counts as current, so the
+//! readers simply carry on where they were.
 
 mod descriptor;
 mod pcm;
@@ -30,10 +34,13 @@ pub const STATE_READY: u8 = 1;
 pub const STATE_ENDED: u8 = 2;
 pub const STATE_FAILED: u8 = 3;
 
-const VIDEO_PACKET_CAPACITY: usize = 240;
+/// About 8 s at 60 fps; together with the audio buffer this is how far ahead a seek can land without the network.
+const VIDEO_PACKET_CAPACITY: usize = 480;
 const FRAME_CAPACITY: usize = 4;
-const PCM_CAPACITY: Duration = Duration::from_millis(1500);
+const PCM_CAPACITY: Duration = Duration::from_secs(10);
 const NOT_ENDED: u64 = u64::MAX;
+/// No generation is aliased.
+const NO_ALIAS: u64 = u64::MAX;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SessionInfo {
@@ -73,6 +80,8 @@ struct Shared {
     error: Mutex<String>,
     info: Mutex<SessionInfo>,
     generation: AtomicU64,
+    /// An older generation whose queued items count as current after a seek inside the buffer.
+    alias: AtomicU64,
     seek_target_us: AtomicI64,
     video_packets: BoundedQueue<VideoItem>,
     frames: BoundedQueue<TaggedFrame>,
@@ -104,6 +113,15 @@ impl Shared {
 
     fn info(&self) -> SessionInfo {
         *self.info.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The generation an item tagged `generation` belongs to now: the current one for the alias.
+    fn effective(&self, generation: u64) -> u64 {
+        if generation == self.alias.load(Ordering::SeqCst) {
+            self.generation.load(Ordering::SeqCst)
+        } else {
+            generation
+        }
     }
 }
 
@@ -138,6 +156,7 @@ impl Session {
             error: Mutex::new(String::new()),
             info: Mutex::new(SessionInfo::default()),
             generation: AtomicU64::new(0),
+            alias: AtomicU64::new(NO_ALIAS),
             seek_target_us: AtomicI64::new(descriptor.start_us.max(0)),
             video_packets: BoundedQueue::new(VIDEO_PACKET_CAPACITY),
             frames: BoundedQueue::new(FRAME_CAPACITY),
@@ -229,7 +248,7 @@ impl Session {
     /// Copies decoded audio into `out` (interleaved). Returns frames copied and the first frame's timestamp.
     pub fn read_audio(&self, out: &mut [i16]) -> (usize, Option<i64>) {
         let generation = self.shared.generation.load(Ordering::SeqCst);
-        self.shared.pcm.read(generation, out)
+        self.shared.pcm.read(generation, self.shared.alias.load(Ordering::SeqCst), out)
     }
 
     pub fn audio_channels(&self) -> usize {
@@ -237,13 +256,66 @@ impl Session {
     }
 
     pub fn seek(&self, target_us: i64) {
+        let target_us = target_us.max(0);
+        if self.seek_in_buffer(target_us) {
+            return;
+        }
         let shared = &self.shared;
-        shared.seek_target_us.store(target_us.max(0), Ordering::SeqCst);
+        shared.alias.store(NO_ALIAS, Ordering::SeqCst);
+        shared.seek_target_us.store(target_us, Ordering::SeqCst);
         shared.generation.fetch_add(1, Ordering::SeqCst);
         shared.video_packets.clear();
         shared.frames.clear();
         shared.pcm.clear();
         shared.video_ended_generation.store(NOT_ENDED, Ordering::SeqCst);
+    }
+
+    /// Seeks without the network when `target_us` lies ahead inside what is queued: video reaching past it and,
+    /// when there is sound, samples covering it. Packets before the last keyframe at or before the target go.
+    fn seek_in_buffer(&self, target_us: i64) -> bool {
+        let shared = &self.shared;
+        let info = shared.info();
+        let current = shared.generation.load(Ordering::SeqCst);
+        if target_us <= shared.seek_target_us.load(Ordering::SeqCst) || !info.has_video
+            || shared.video_ended_generation.load(Ordering::SeqCst) == current
+            || (info.has_audio && !shared.pcm.covers(current, target_us)) {
+            return false;
+        }
+        let kept = shared.video_packets.with_items(|items| {
+            let mut keyframe = None;
+            let mut reaches_past = false;
+            for (index, item) in items.iter().enumerate() {
+                if let VideoItem::Packet(packet, generation) = item {
+                    if shared.effective(*generation) != current {
+                        continue;
+                    }
+                    let pts = packet.pts_us().unwrap_or(i64::MIN);
+                    if packet.is_key() && pts <= target_us {
+                        keyframe = Some(index);
+                    }
+                    reaches_past |= pts > target_us;
+                }
+            }
+            if !reaches_past {
+                return false;
+            }
+            // Without a keyframe before the target the decoder just reads on from where it is; it decodes many
+            // times faster than real time, so skipping a few seconds of frames is still quicker than the network.
+            if let Some(index) = keyframe {
+                items.drain(..index);
+            }
+            true
+        });
+        if !kept {
+            return false;
+        }
+        shared.seek_target_us.store(target_us, Ordering::SeqCst);
+        shared.alias.store(current, Ordering::SeqCst);
+        shared.generation.store(current + 1, Ordering::SeqCst);
+        shared.frames.clear();
+        shared.pcm.skip_to(current, current + 1, target_us);
+        log::debug!("Seek to {} ms served from the buffer", target_us / 1000);
+        true
     }
 
     /// Asks every thread to stop; blocked network reads end at their next timeout at the latest.

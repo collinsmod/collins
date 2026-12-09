@@ -1,4 +1,4 @@
-//! `collins-media-bench <url-or-file> [seconds] [--sw] [--start <sec>] [--seek <sec>]`
+//! `collins-media-bench <url-or-file> [seconds] [--sw] [--start <sec>] [--seek <sec>] [--wait <sec>]`
 //!
 //! Plays a source headlessly through the same session code the game uses and reports time to first frame,
 //! decode throughput, audio buffering and dropped frames. Local paths are allowed here and only here.
@@ -12,13 +12,15 @@ use collins_media::session::{Descriptor, STATE_ENDED, STATE_FAILED, STATE_OPENIN
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(source) = args.first() else {
-        eprintln!("usage: collins-media-bench <url-or-file> [seconds] [--sw|--hw] [--start <sec>] [--seek <sec>] [--proxy <url>]");
+        eprintln!("usage: collins-media-bench <url-or-file> [seconds] [--sw|--hw] [--start <sec>] [--seek <sec>] [--wait <sec>] [--proxy <url>]");
         std::process::exit(2);
     };
     let seconds: f64 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(10.0);
     let hw_decode = if args.iter().any(|a| a == "--sw") { "never" } else if args.iter().any(|a| a == "--hw") { "always" } else { "auto" };
     let start = flag_value(&args, "--start").and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
     let seek = flag_value(&args, "--seek").and_then(|s| s.parse::<f64>().ok());
+    // Seconds to let the buffer fill before the seek, so a seek inside it can be measured.
+    let wait = flag_value(&args, "--wait").and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
     let proxy = flag_value(&args, "--proxy").unwrap_or_default();
     let url = if source.starts_with("http://") || source.starts_with("https://") {
         source.clone()
@@ -55,6 +57,7 @@ fn main() {
              info.has_video, info.has_audio, info.hardware);
 
     if let Some(target) = seek {
+        std::thread::sleep(Duration::from_secs_f64(wait));
         let before = Instant::now();
         session.seek((target * 1e6) as i64);
         let mut out = [0i16; 2];

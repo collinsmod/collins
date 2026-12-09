@@ -182,3 +182,30 @@ fn rgba_output_is_scaled_into_the_box() {
     assert_eq!(first_pixel[3], 255, "alpha must be opaque");
     session.close();
 }
+
+/// With the whole clip queued (nothing is read while nobody plays), a forward seek is served from memory and
+/// both picture and sound continue from the target.
+#[test]
+fn forward_seek_inside_the_buffer_keeps_playing_from_the_target() {
+    let Some(path) = clip() else { return eprintln!("ffmpeg not available, skipping") };
+    let session = start(&path, serde_json::json!({}));
+    wait_ready(&session);
+    std::thread::sleep(Duration::from_millis(400));
+
+    session.seek(2_500_000);
+
+    let mut audio = vec![0i16; 4800];
+    let started = Instant::now();
+    let frame = loop {
+        assert!(started.elapsed() < Duration::from_secs(5), "no frame after the seek");
+        if let Some(frame) = session.acquire_frame(i64::MAX) {
+            break frame;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    assert!((2_400_000..2_700_000).contains(&frame.pts_us), "first frame at {}", frame.pts_us);
+    let (frames, pts) = session.read_audio(&mut audio);
+    assert!(frames > 0);
+    assert!((2_480_000..2_600_000).contains(&pts.unwrap()), "audio at {pts:?}");
+    session.close();
+}
