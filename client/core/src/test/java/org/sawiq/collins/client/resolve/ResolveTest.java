@@ -54,8 +54,10 @@ class ResolveTest {
 
     @Test
     void targetHeightFollowsScreenSizeAndCaps() {
-        assertEquals(360, QualityPolicy.targetHeight(300, 0, 0));
-        assertEquals(1080, QualityPolicy.targetHeight(900, 0, 0));
+        assertEquals(720, QualityPolicy.targetHeight(300, 0, 0));
+        assertEquals(1080, QualityPolicy.targetHeight(800, 0, 0));
+        assertEquals(1440, QualityPolicy.targetHeight(900, 0, 0));
+        assertEquals(360, QualityPolicy.targetHeight(300, 360, 0));
         assertEquals(720, QualityPolicy.targetHeight(900, 720, 0));
         assertEquals(480, QualityPolicy.targetHeight(2000, 720, 480));
     }

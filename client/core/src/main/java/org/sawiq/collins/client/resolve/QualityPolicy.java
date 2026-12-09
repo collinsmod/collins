@@ -19,6 +19,9 @@ public final class QualityPolicy {
     public record Choice(ResolvedMedia.VideoTrack video, Optional<ResolvedMedia.AudioTrack> audio) {
     }
 
+    /** Lowest height picked for any screen, unless a cap says otherwise. */
+    public static final int MIN_HEIGHT = 720;
+
     private final Set<String> hardwareCodecs;
 
     public QualityPolicy(Set<String> hardwareCodecs) {
@@ -71,13 +74,18 @@ public final class QualityPolicy {
 
     /**
      * Height worth decoding for a screen that covers {@code screenPixelHeight} pixels on the monitor: rounded
-     * up to the next common ladder step, capped by the server and player limits (0 = no cap).
+     * up to the next common ladder step, never below {@link #MIN_HEIGHT}, capped by the server and player
+     * limits (0 = no cap).
+     *
+     * <p>The size is measured from where the player stands when the media opens, and players usually walk up
+     * to a screen afterwards, so the estimate gets some headroom and a floor. 720p H.264 costs little to decode.
      */
     public static int targetHeight(int screenPixelHeight, int serverCap, int playerCap) {
         int[] ladder = {144, 240, 360, 480, 720, 1080, 1440, 2160};
+        int wanted = Math.max(MIN_HEIGHT, screenPixelHeight * 5 / 4);
         int target = ladder[ladder.length - 1];
         for (int step : ladder) {
-            if (step >= screenPixelHeight) {
+            if (step >= wanted) {
                 target = step;
                 break;
             }
