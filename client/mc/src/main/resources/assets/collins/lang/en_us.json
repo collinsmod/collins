@@ -98,7 +98,7 @@
   "collins.ui.loop": "Loop",
   "collins.ui.settings": "Settings",
   "collins.ui.settings_title": "Collins settings",
-  "collins.ui.shortcuts": "Space: pause · ←/→: 5 s (Shift: 15 s) · ↑/↓: volume",
+  "collins.ui.shortcuts": "Space: pause · ←/→: 5 s · ↑/↓: volume",
   "collins.ui.read_only": "View only: you can't change this screen.",
   "collins.ui.blocks": "%s blocks",
   "collins.ui.decode.auto": "Auto",
@@ -114,5 +114,8 @@
   "collins.ui.exit_fullscreen": "Exit (F)",
   "collins.ui.screens": "Screens",
   "collins.ui.screens_count": "%s here",
-  "collins.ui.screens_none": "No screens in this dimension yet."
+  "collins.ui.screens_none": "No screens in this dimension yet.",
+  "collins.problem.proxy": "%s can't be reached from here. Set a proxy in Collins settings or ask the admin for a relay.",
+  "collins.problem.unavailable": "This video is not available: %s",
+  "collins.problem.unreachable": "Can't reach the video host. Check the link and your connection."
 }

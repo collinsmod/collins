@@ -6,6 +6,7 @@ import java.util.concurrent.CompletionException;
 import org.sawiq.collins.client.media.MediaDescriptor;
 import org.sawiq.collins.client.media.MediaException;
 import org.sawiq.collins.client.media.MediaSession;
+import org.sawiq.collins.client.resolve.PlaybackProblem;
 import org.sawiq.collins.client.resolve.QualityPolicy;
 import org.sawiq.collins.client.resolve.ResolvedMedia;
 import org.sawiq.collins.client.sync.DriftPolicy;
@@ -49,6 +50,8 @@ public final class ScreenPlayer implements AutoCloseable {
     private ScreenGeometry geometry;
     private Phase phase = Phase.IDLE;
     private String error = "";
+    private PlaybackProblem problem = PlaybackProblem.OTHER;
+    private String failedPlatform = "";
     private CompletableFuture<ResolvedMedia> pendingResolve;
     private ResolvedMedia resolved;
     private MediaPlayback playback;
@@ -81,6 +84,16 @@ public final class ScreenPlayer implements AutoCloseable {
 
     public String error() {
         return error;
+    }
+
+    /** What kind of failure {@link #error()} is, for advice in the UI. */
+    public PlaybackProblem problem() {
+        return problem;
+    }
+
+    /** Platform of the link that failed, for example {@code youtube}; empty when unknown. */
+    public String failedPlatform() {
+        return failedPlatform;
     }
 
     public ScreenTexture texture() {
@@ -329,6 +342,8 @@ public final class ScreenPlayer implements AutoCloseable {
         stopMedia();
         texture.close();
         error = message == null || message.isBlank() ? "Playback failed" : message;
+        problem = PlaybackProblem.classify(error);
+        failedPlatform = resolved != null ? resolved.platform() : context.resolver().platformFor(screen.media().url());
         CollinsClient.LOG.warn("Screen \"{}\" cannot play: {}", screen.name(), error);
         phase = Phase.FAILED;
         failedAtMs = System.currentTimeMillis();

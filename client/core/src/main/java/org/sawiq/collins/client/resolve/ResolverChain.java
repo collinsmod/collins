@@ -69,6 +69,16 @@ public final class ResolverChain implements AutoCloseable {
         }
     }
 
+    /** Platform id of the resolver that handles {@code url}, empty for links no resolver takes. */
+    public String platformFor(String url) {
+        try {
+            URI uri = new URI(url);
+            return resolvers.stream().filter(r -> r.canResolve(uri)).findFirst().map(MediaResolver::platform).orElse("");
+        } catch (URISyntaxException e) {
+            return "";
+        }
+    }
+
     /** Forgets a cached result, for example after its URLs stopped working. */
     public synchronized void invalidate(String url) {
         cache.remove(url);

@@ -98,7 +98,7 @@
   "collins.ui.loop": "Повтор",
   "collins.ui.settings": "Настройки",
   "collins.ui.settings_title": "Настройки Collins",
-  "collins.ui.shortcuts": "Пробел — пауза · ←/→ — 5 с (Shift — 15 с) · ↑/↓ — громкость",
+  "collins.ui.shortcuts": "Пробел — пауза · ←/→ — 5 с · ↑/↓ — звук",
   "collins.ui.read_only": "Только просмотр: менять этот экран нельзя.",
   "collins.ui.blocks": "%s блоков",
   "collins.ui.decode.auto": "Авто",
@@ -114,5 +114,8 @@
   "collins.ui.exit_fullscreen": "Выйти (F)",
   "collins.ui.screens": "Экраны",
   "collins.ui.screens_count": "здесь: %s",
-  "collins.ui.screens_none": "В этом измерении пока нет экранов."
+  "collins.ui.screens_none": "В этом измерении пока нет экранов.",
+  "collins.problem.proxy": "%s отсюда недоступен. Укажите прокси в настройках Collins или попросите админа включить relay.",
+  "collins.problem.unavailable": "Видео недоступно: %s",
+  "collins.problem.unreachable": "Не удаётся связаться с сайтом видео. Проверьте ссылку и соединение."
 }

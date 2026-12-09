@@ -7,6 +7,7 @@ import java.util.Optional;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import org.sawiq.collins.client.net.ClientConnection;
+import org.sawiq.collins.client.resolve.PlaybackProblem;
 import org.sawiq.collins.domain.media.MediaRef;
 import org.sawiq.collins.domain.playback.PlaybackMode;
 import org.sawiq.collins.domain.screen.ScreenSettings;
@@ -20,6 +21,7 @@ import org.sawiq.collins.mc.ui.kit.Button;
 import org.sawiq.collins.mc.ui.kit.Segmented;
 import org.sawiq.collins.mc.ui.kit.Slider;
 import org.sawiq.collins.mc.ui.kit.TextField;
+import org.sawiq.collins.mc.ui.kit.TextWrap;
 import org.sawiq.collins.mc.ui.kit.Theme;
 import org.sawiq.collins.mc.ui.kit.Timeline;
 import org.sawiq.collins.mc.ui.kit.UiKey;
@@ -200,6 +202,19 @@ public final class EditorScreen extends BoothScreen {
             canvas.text(font, total, right - font.width(total), timeY, Theme.MUTED);
         }
         canvas.fill(left, deckY + 95, right, deckY + 96, Theme.LINE);
+        control.player().filter(p -> p.phase() == ScreenPlayer.Phase.FAILED).ifPresent(p -> drawFailure(canvas, p));
+    }
+
+    /** The reason a screen cannot play, in a plate just above the deck where it has room to wrap. */
+    private void drawFailure(UiCanvas canvas, ScreenPlayer player) {
+        List<String> lines = TextWrap.lines(font, failureAdvice(player), deckWidth - PAD * 2 - 10, 3);
+        int plateHeight = 10 + lines.size() * 10;
+        int top = deckY - plateHeight - 6;
+        Theme.box(canvas, deckX, top, deckX + deckWidth, deckY - 6, Theme.GRAPHITE);
+        canvas.fill(deckX + PAD, top + 7, deckX + PAD + 4, top + 11, Theme.DANGER);
+        for (int i = 0; i < lines.size(); i++) {
+            canvas.text(font, lines.get(i), deckX + PAD + 10, top + 6 + i * 10, Theme.TEXT);
+        }
     }
 
     @Override
@@ -217,9 +232,6 @@ public final class EditorScreen extends BoothScreen {
 
     private String infoLine() {
         Optional<ScreenPlayer> player = control.player();
-        if (player.isPresent() && player.get().phase() == ScreenPlayer.Phase.FAILED) {
-            return I18n.get("collins.editor.failed", player.get().error());
-        }
         if (!control.allows(ActionKind.SET_MEDIA) && !control.allows(ActionKind.PLAY)) {
             return I18n.get("collins.ui.read_only");
         }
@@ -229,6 +241,19 @@ public final class EditorScreen extends BoothScreen {
             return I18n.get("collins.ui.shortcuts");
         }
         return height > 0 ? source + " · " + height + "p" : source;
+    }
+
+    /** The failure in words a player can act on; the raw error only where nothing better is known. */
+    private static String failureAdvice(ScreenPlayer player) {
+        PlaybackProblem problem = player.problem();
+        if (problem.proxyMayHelp(player.failedPlatform())) {
+            return I18n.get("collins.problem.proxy", platformName(player.failedPlatform()));
+        }
+        return switch (problem) {
+            case UNAVAILABLE -> I18n.get("collins.problem.unavailable", player.error());
+            case UNREACHABLE -> I18n.get("collins.problem.unreachable");
+            case REFUSED, OTHER -> I18n.get("collins.editor.failed", player.error());
+        };
     }
 
     private static String platformName(String platform) {
