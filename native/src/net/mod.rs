@@ -2,6 +2,7 @@
 
 pub mod address;
 pub mod client;
+mod doh;
 mod resolver;
 pub mod stream;
 
