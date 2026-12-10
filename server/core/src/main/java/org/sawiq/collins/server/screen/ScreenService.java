@@ -2,9 +2,14 @@ package org.sawiq.collins.server.screen;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.LongSupplier;
 import org.sawiq.collins.domain.access.Actor;
@@ -41,6 +46,20 @@ public final class ScreenService {
     private final LongSupplier clock;
     private volatile ServerRules rules;
     private volatile ActionApplier applier;
+    /** Durations told by players who cannot control the screen, waiting for a second player to agree. */
+    private final Map<ScreenId, List<DurationVote>> durationVotes = new HashMap<>();
+    /** Screens whose duration came from such players; someone who controls the screen may still correct it. */
+    private final Set<ScreenId> unconfirmedDurations = new HashSet<>();
+
+    /** {@code trusted}: may control the screen anyway. {@code soleViewer}: nobody else around could agree. */
+    public record DurationReporter(UUID player, boolean trusted, boolean soleViewer) {
+        public static final DurationReporter TRUSTED = new DurationReporter(new UUID(0, 0), true, true);
+    }
+
+    private record DurationVote(UUID player, String mediaUrl, long durationMs) {
+    }
+
+    private static final int MAX_VOTES = 16;
 
     public ScreenService(ServerRules rules, LongSupplier clock) {
         this.clock = clock;
@@ -145,6 +164,8 @@ public final class ScreenService {
                 case ActionApplier.Failed f -> ActionOutcome.failure(f.code(), f.messageKey());
                 case ActionApplier.Deleted d -> {
                     registry.remove(id);
+                    durationVotes.remove(id);
+                    unconfirmedDurations.remove(id);
                     events.add(new ScreenEvent.Removed(screen));
                     yield ActionOutcome.removed();
                 }
@@ -164,24 +185,69 @@ public final class ScreenService {
     }
 
     /** Records the media duration reported by the first client that opened it. */
+    /** A duration from a source that is believed as it is: personal screens, tests, the console. */
     public void reportDuration(ScreenId id, String mediaUrl, long durationMs) {
+        reportDuration(id, mediaUrl, durationMs, DurationReporter.TRUSTED);
+    }
+
+    /**
+     * A duration a client measured. The duration decides when a video ends for everyone and the playlist moves
+     * on, so a value from a player who cannot control the screen counts only once a second player reports about
+     * the same, or when nobody else is around to report.
+     */
+    public void reportDuration(ScreenId id, String mediaUrl, long durationMs, DurationReporter reporter) {
         if (durationMs <= 0 || durationMs > MAX_DURATION_MS) {
             return;
         }
         Screen next;
         synchronized (lock) {
             Optional<Screen> found = registry.get(id);
-            if (found.isEmpty()) {
+            if (found.isEmpty() || !found.get().media().url().equals(mediaUrl)) {
                 return;
             }
             Screen screen = found.get();
-            if (screen.timeline().hasKnownDuration() || !screen.media().url().equals(mediaUrl)) {
+            OptionalLong accepted = acceptDuration(screen, mediaUrl, durationMs, reporter);
+            if (accepted.isEmpty()) {
                 return;
             }
-            next = screen.withTimeline(screen.timeline().withDuration(durationMs, clock.getAsLong())).nextRevision();
+            next = screen.withTimeline(screen.timeline().withDuration(accepted.getAsLong(), clock.getAsLong())).nextRevision();
             registry.put(next);
         }
         publish(List.of(new ScreenEvent.TimelineChanged(next)));
+    }
+
+    /** Decides under {@link #lock} whether a report sets the duration, and to what. */
+    private OptionalLong acceptDuration(Screen screen, String mediaUrl, long durationMs, DurationReporter reporter) {
+        ScreenId id = screen.id();
+        if (screen.timeline().hasKnownDuration()) {
+            boolean correction = reporter.trusted() && unconfirmedDurations.contains(id)
+                    && !agrees(screen.timeline().durationMs(), durationMs);
+            if (!correction) {
+                return OptionalLong.empty();
+            }
+        }
+        if (reporter.trusted()) {
+            durationVotes.remove(id);
+            unconfirmedDurations.remove(id);
+            return OptionalLong.of(durationMs);
+        }
+        List<DurationVote> votes = durationVotes.computeIfAbsent(id, key -> new ArrayList<>());
+        votes.removeIf(v -> v.player().equals(reporter.player()) || !v.mediaUrl().equals(mediaUrl));
+        boolean seconded = votes.stream().anyMatch(v -> agrees(v.durationMs(), durationMs));
+        if (!seconded && !reporter.soleViewer()) {
+            if (votes.size() < MAX_VOTES) {
+                votes.add(new DurationVote(reporter.player(), mediaUrl, durationMs));
+            }
+            return OptionalLong.empty();
+        }
+        durationVotes.remove(id);
+        unconfirmedDurations.add(id);
+        return OptionalLong.of(durationMs);
+    }
+
+    /** Two measurements of the same media differ by container rounding, not by more than a second or 2 %. */
+    private static boolean agrees(long a, long b) {
+        return Math.abs(a - b) <= Math.max(1_000, Math.max(a, b) / 50);
     }
 
     /**

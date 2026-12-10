@@ -1,6 +1,7 @@
 package org.sawiq.collins.server.net;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -171,5 +172,48 @@ class ServerNetworkTest {
         }
 
         assertTrue(screens.find(screen.id()).isPresent());
+    }
+
+    @Test
+    void floodOfMalformedPacketsMutesThePlayerUntilTheyReconnect() {
+        FakePlayer spammer = TestActors.player();
+        handshake(spammer);
+        byte[] valid = PacketCodec.encodeServerbound(new ServerboundPackets.OpenEditor(1, screen.id()));
+        byte[] truncated = java.util.Arrays.copyOf(valid, valid.length - 3);
+        for (int i = 0; i < 25; i++) {
+            network.onPacket(spammer, truncated);
+        }
+        spammer.clear();
+
+        network.onPacket(spammer, PacketCodec.encodeServerbound(new ServerboundPackets.RequestResync()));
+
+        assertTrue(spammer.received().isEmpty());
+    }
+
+    @Test
+    void snapshotRequestsAreLimited() {
+        FakePlayer viewer = TestActors.player();
+        handshake(viewer);
+        viewer.clear();
+
+        for (int i = 0; i < 50; i++) {
+            network.onPacket(viewer, PacketCodec.encodeServerbound(new ServerboundPackets.RequestResync()));
+        }
+
+        assertTrue(viewer.received(ClientboundPackets.ScreenSnapshot.class).size() <= 3);
+    }
+
+    @Test
+    void aViewerAloneWithOthersAroundCannotEndTheVideo() {
+        FakePlayer viewer = TestActors.player();
+        FakePlayer other = TestActors.player();
+        handshake(viewer);
+        handshake(other);
+        screens.apply(admin, screen.id(), ScreenService.ANY_REVISION, new ScreenAction.SetMedia(MediaRef.of("https://a.example/1.mp4")));
+
+        network.onPacket(viewer, PacketCodec.encodeServerbound(
+                new ServerboundPackets.ReportDuration(screen.id(), "https://a.example/1.mp4", 1)));
+
+        assertFalse(screens.find(screen.id()).orElseThrow().timeline().hasKnownDuration());
     }
 }

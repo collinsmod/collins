@@ -14,6 +14,7 @@ import org.sawiq.collins.domain.access.Permission;
 import org.sawiq.collins.domain.screen.Screen;
 import org.sawiq.collins.protocol.ProtocolException;
 import org.sawiq.collins.protocol.ProtocolVersion;
+import org.sawiq.collins.protocol.action.ActionKind;
 import org.sawiq.collins.protocol.model.ScreenState;
 import org.sawiq.collins.protocol.model.ServerFeature;
 import org.sawiq.collins.protocol.packet.Packet;
@@ -81,13 +82,16 @@ public final class ServerNetwork implements ScreenEventListener, ShareDesk {
     public void onPacket(PlayerHandle player, byte[] bytes) {
         PlayerSession session = sessions.computeIfAbsent(player.id(),
                 id -> new PlayerSession(player, screens.rules().actionsPerTenSeconds(), clock.getAsLong()));
+        if (session.isMuted()) {
+            return;
+        }
         Optional<Packet> decoded;
         try {
             decoded = PacketCodec.decodeServerbound(bytes);
         } catch (ProtocolException e) {
+            // The session stays, muted: removing it would hand the next packet a fresh session and a reset count.
             if (session.recordMalformed()) {
-                sessions.remove(player.id());
-                log.warn("Ignoring Collins packets from " + player.name() + " for this session: too many malformed packets");
+                log.warn("Ignoring Collins packets from " + player.name() + " until they reconnect: too many malformed packets");
             }
             return;
         }
@@ -95,6 +99,12 @@ public final class ServerNetwork implements ScreenEventListener, ShareDesk {
             return;
         }
         Packet packet = decoded.get();
+        long now = clock.getAsLong();
+        boolean cheap = packet instanceof ServerboundPackets.Hello || packet instanceof ServerboundPackets.ClockPing
+                || packet instanceof ServerboundPackets.OpenEditor;
+        if (cheap && !session.tryRequest(now)) {
+            return;
+        }
         if (packet instanceof ServerboundPackets.Hello hello) {
             handleHello(session, hello);
             return;
@@ -107,9 +117,16 @@ public final class ServerNetwork implements ScreenEventListener, ShareDesk {
                     send(player, new ClientboundPackets.ClockPong(ping.nonce(), ping.clientTimeMs(), clock.getAsLong()));
             case ServerboundPackets.OpenEditor open -> handleOpenEditor(session, open);
             case ServerboundPackets.PerformAction action -> handleAction(session, action);
-            case ServerboundPackets.ReportDuration report ->
-                    screens.reportDuration(report.screen(), report.mediaUrl(), report.durationMs());
-            case ServerboundPackets.RequestResync resync -> sendSnapshot(session);
+            case ServerboundPackets.ReportDuration report -> {
+                if (session.tryReport(now)) {
+                    handleDurationReport(player, report);
+                }
+            }
+            case ServerboundPackets.RequestResync resync -> {
+                if (session.tryResync(now)) {
+                    sendSnapshot(session);
+                }
+            }
             case ServerboundPackets.RequestShare request -> handleShareRequest(session, request);
             case ServerboundPackets.AnswerShare answer -> handleShareAnswer(session, answer);
             default -> { }
@@ -240,6 +257,21 @@ public final class ServerNetwork implements ScreenEventListener, ShareDesk {
                 send(player, new ClientboundPackets.PlaylistUpdate(current.id(), current.revision(), current.playlist()));
             });
         }
+    }
+
+    /** Only reports from the screen's dimension count, and they carry whether this player could control it. */
+    private void handleDurationReport(PlayerHandle player, ServerboundPackets.ReportDuration report) {
+        Optional<Screen> screen = screens.find(report.screen());
+        if (screen.isEmpty() || !screen.get().dimension().equals(player.dimension())) {
+            return;
+        }
+        Set<ActionKind> allowed = screens.allowedActions(player, screen.get());
+        boolean trusted = allowed.contains(ActionKind.SEEK) || allowed.contains(ActionKind.SET_MEDIA);
+        boolean soleViewer = sessions.values().stream()
+                .filter(s -> s.isReady() && !s.isMuted() && !s.player().id().equals(player.id()))
+                .noneMatch(s -> screen.get().dimension().equals(s.knownDimension()));
+        screens.reportDuration(report.screen(), report.mediaUrl(), report.durationMs(),
+                new ScreenService.DurationReporter(player.id(), trusted, soleViewer));
     }
 
     private void handleShareRequest(PlayerSession session, ServerboundPackets.RequestShare request) {

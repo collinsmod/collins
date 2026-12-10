@@ -147,6 +147,67 @@ class ScreenServiceTest {
         assertEquals(5_000, after.timeline().positionMs());
     }
 
+    private Screen playing(String url) {
+        Screen screen = createScreen();
+        service.apply(admin, screen.id(), ScreenService.ANY_REVISION, new ScreenAction.SetMedia(MediaRef.of(url)));
+        return screen;
+    }
+
+    private static ScreenService.DurationReporter viewer(long n, boolean alone) {
+        return new ScreenService.DurationReporter(new java.util.UUID(0, n), false, alone);
+    }
+
+    @Test
+    void oneViewerCannotSetTheDurationWhileOthersWatch() {
+        Screen screen = playing("https://a.example/1.mp4");
+
+        service.reportDuration(screen.id(), "https://a.example/1.mp4", 1, viewer(1, false));
+        service.reportDuration(screen.id(), "https://a.example/1.mp4", 1, viewer(1, false));
+
+        assertFalse(service.find(screen.id()).orElseThrow().timeline().hasKnownDuration());
+    }
+
+    @Test
+    void twoViewersThatAgreeSetTheDuration() {
+        Screen screen = playing("https://a.example/1.mp4");
+
+        service.reportDuration(screen.id(), "https://a.example/1.mp4", 600_000, viewer(1, false));
+        service.reportDuration(screen.id(), "https://a.example/1.mp4", 600_400, viewer(2, false));
+
+        assertEquals(600_400, service.find(screen.id()).orElseThrow().timeline().durationMs());
+    }
+
+    @Test
+    void viewersThatDisagreeSetNothing() {
+        Screen screen = playing("https://a.example/1.mp4");
+
+        service.reportDuration(screen.id(), "https://a.example/1.mp4", 1_000, viewer(1, false));
+        service.reportDuration(screen.id(), "https://a.example/1.mp4", 600_000, viewer(2, false));
+
+        assertFalse(service.find(screen.id()).orElseThrow().timeline().hasKnownDuration());
+    }
+
+    @Test
+    void aControllerCorrectsADurationViewersSet() {
+        Screen screen = playing("https://a.example/1.mp4");
+        service.reportDuration(screen.id(), "https://a.example/1.mp4", 2_000, viewer(1, true));
+
+        service.reportDuration(screen.id(), "https://a.example/1.mp4", 600_000,
+                new ScreenService.DurationReporter(new java.util.UUID(0, 9), true, false));
+
+        assertEquals(600_000, service.find(screen.id()).orElseThrow().timeline().durationMs());
+    }
+
+    @Test
+    void aTrustedDurationIsNotReplacedByViewers() {
+        Screen screen = playing("https://a.example/1.mp4");
+        service.reportDuration(screen.id(), "https://a.example/1.mp4", 600_000);
+
+        service.reportDuration(screen.id(), "https://a.example/1.mp4", 1_000, viewer(1, true));
+
+        assertEquals(600_000, service.find(screen.id()).orElseThrow().timeline().durationMs());
+    }
+
     @Test
     void durationReportForReplacedMediaIsIgnored() {
         Screen screen = createScreen();
