@@ -121,20 +121,19 @@ final class FullscreenScreen extends BoothScreen {
         int textX = pad + px(58);
         int rowCenter = windowHeight - pad - px(22);
         if (control.isLive()) {
-            ui.text(I18n.get("collins.ui.status.live"), time, Ui.DANGER, textX, rowCenter - ui.lineHeight(time) / 2.0, px(120));
+            ui.middle(I18n.get("collins.ui.status.live"), time, Ui.DANGER, textX, rowCenter, 0, px(120));
         } else {
             String now = Timeline.formatTime(timeline.shownMs());
             String total = control.durationMs() > 0 ? " / " + Timeline.formatTime(control.durationMs()) : "";
-            ui.text(now, time, Ui.TEXT, textX, rowCenter - ui.lineHeight(time) / 2.0, px(120));
-            ui.text(total, time, Ui.MUTED, textX + ui.textWidth(time, now), rowCenter - ui.lineHeight(time) / 2.0, px(120));
+            ui.middle(now, time, Ui.TEXT, textX, rowCenter, 0, px(120));
+            ui.middle(total, time, Ui.MUTED, textX + ui.textWidth(time, now), rowCenter, 0, px(120));
         }
         if (!error.isEmpty()) {
-            ui.text(error, ui.font(13, true), Ui.DANGER, textX + px(150), rowCenter - ui.lineHeight(time) / 2.0,
+            ui.middle(error, ui.font(13, true), Ui.DANGER, textX + px(150), rowCenter, 0,
                     windowWidth - textX - px(150) - px(200));
         } else if (player.map(p -> p.texture() == null || !p.texture().hasPicture()).orElse(true)) {
             String key = player.map(p -> p.phase() == ScreenPlayer.Phase.FAILED).orElse(false) ? "failed" : "loading";
-            ui.text(I18n.get("collins.ui.status." + key), time, Ui.MUTED, textX + px(150),
-                    rowCenter - ui.lineHeight(time) / 2.0, px(200));
+            ui.middle(I18n.get("collins.ui.status." + key), time, Ui.MUTED, textX + px(150), rowCenter, 0, px(200));
         }
     }
 

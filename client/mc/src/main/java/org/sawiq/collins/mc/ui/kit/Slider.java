@@ -56,8 +56,8 @@ public final class Slider extends Widget {
         double knob = ui.px(active ? 14 : 12);
         double knobX = x + track * share - knob / 2;
         ui.fill(new Ellipse2D.Double(knobX, y + (height - knob) / 2, knob, knob), enabled ? Color.WHITE : Ui.FAINT);
-        ui.text(label.apply(shown()), ui.font(12.5, true), enabled ? Ui.TEXT : Ui.FAINT,
-                x + track + ui.px(10), y + (height - ui.lineHeight(ui.font(12.5, true))) / 2.0, labelWidth(ui));
+        ui.middle(label.apply(shown()), ui.font(12.5, true), enabled ? Ui.TEXT : Ui.FAINT,
+                x + track + ui.px(10), y, height, labelWidth(ui));
     }
 
     @Override

@@ -72,12 +72,14 @@ public final class Button extends Widget {
         Color ink;
         if (!enabled) {
             ink = Ui.FAINT;
-        } else if (style == Style.PRIMARY || style == Style.DANGER_FILLED) {
+        } else if (style == Style.PRIMARY) {
+            ink = Ui.ON_ACCENT;
+        } else if (style == Style.DANGER_FILLED) {
             ink = Color.WHITE;
         } else if (style == Style.DANGER) {
             ink = Ui.DANGER;
         } else if (on) {
-            ink = Ui.TEXT;
+            ink = Ui.ACCENT_TEXT;
         } else {
             ink = style == Style.GHOST && !hover ? Ui.MUTED : Ui.TEXT;
         }

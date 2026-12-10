@@ -104,7 +104,7 @@ public final class ScreensScreen extends BoothScreen {
         ui.panel(left, top, boxWidth, boxHeight, px(18));
         int pad = px(22);
         ui.round(left + pad, top + px(22), px(30), px(30), px(9), Ui.ACCENT_SOFT);
-        Icon.LIST.paint(ui, left + pad + px(5), top + px(27), px(20), Ui.ACCENT_HOVER);
+        Icon.LIST.paint(ui, left + pad + px(5), top + px(27), px(20), Ui.ACCENT_TEXT);
         Font title = ui.font(18, true);
         String heading = I18n.get("collins.ui.screens");
         ui.text(heading, title, Ui.TEXT, left + pad + px(42), top + px(24), boxWidth / 2);

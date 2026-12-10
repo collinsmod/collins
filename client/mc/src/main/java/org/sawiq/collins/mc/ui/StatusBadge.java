@@ -27,7 +27,7 @@ final class StatusBadge {
         double left = right - width;
         ui.round(left, y, width, height, height / 2.0, new Color(color.getRed(), color.getGreen(), color.getBlue(), 34));
         ui.fill(new Ellipse2D.Double(left + ui.px(11), y + (height - dot) / 2.0, dot, dot), color);
-        ui.text(label, font, Ui.TEXT, left + ui.px(11) + dot + ui.px(7), y + (height - ui.lineHeight(font)) / 2.0, width);
+        ui.middle(label, font, Ui.TEXT, left + ui.px(11) + dot + ui.px(7), y, height, width);
         return width;
     }
 

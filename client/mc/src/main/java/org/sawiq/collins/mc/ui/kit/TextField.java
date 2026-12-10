@@ -57,7 +57,7 @@ public final class TextField extends Widget {
         metrics = ui.metrics(font);
         padding = ui.px(12);
         int inner = width - padding * 2;
-        double textTop = y + (height - metrics.getHeight()) / 2.0;
+        int textTop = (int) Math.round(y + (height - metrics.getAscent() - metrics.getDescent()) / 2.0);
         if (text.isEmpty()) {
             ui.text(placeholder, font, Ui.FAINT, x + padding, textTop, inner);
         }
@@ -67,14 +67,14 @@ public final class TextField extends Widget {
         String visible = text.substring(scroll);
         if (allSelected && !text.isEmpty()) {
             ui.round(x + padding - ui.px(2), textTop, Math.min(inner, metrics.stringWidth(visible)) + ui.px(4),
-                    metrics.getHeight(), ui.px(3), Ui.ACCENT_SOFT);
+                    metrics.getAscent() + metrics.getDescent(), ui.px(3), Ui.ACCENT_SOFT);
         }
         ui.graphics().setFont(font);
         ui.graphics().setColor(enabled ? Ui.TEXT : Ui.FAINT);
-        ui.graphics().drawString(visible, (float) (x + padding), (float) (textTop + metrics.getAscent()));
+        ui.run(visible, font, x + padding, textTop + metrics.getAscent());
         if (focused && (System.currentTimeMillis() / 530) % 2 == 0) {
             double caretX = x + padding + metrics.stringWidth(text.substring(scroll, caret));
-            ui.round(caretX, textTop + ui.px(1), Math.max(1, ui.px(1.5)), metrics.getHeight() - ui.px(2), 0, Ui.ACCENT);
+            ui.round(caretX, textTop + ui.px(1), Math.max(1, ui.px(1.5)), metrics.getAscent() + metrics.getDescent() - ui.px(2), 0, Ui.ACCENT);
         }
         ui.graphics().setClip(clip);
     }

@@ -105,7 +105,7 @@ public final class SettingsScreen extends BoothScreen {
         ui.panel(left, top, boxWidth, boxHeight, px(18));
         int pad = px(26);
         ui.round(left + pad, top + px(22), px(30), px(30), px(9), Ui.ACCENT_SOFT);
-        Icon.SETTINGS.paint(ui, left + pad + px(5), top + px(27), px(20), Ui.ACCENT_HOVER);
+        Icon.SETTINGS.paint(ui, left + pad + px(5), top + px(27), px(20), Ui.ACCENT_TEXT);
         ui.text(I18n.get("collins.ui.settings_title"), ui.font(18, true), Ui.TEXT, left + pad + px(42), top + px(24),
                 boxWidth - pad * 2 - px(90));
         var label = ui.font(13.5, false);
@@ -116,7 +116,7 @@ public final class SettingsScreen extends BoothScreen {
                 ui.round(left + pad, y, boxWidth - pad * 2, Math.max(1, px(1)), 0, Ui.DIVIDER);
             }
             String text = I18n.get("collins.ui.setting." + ROWS[i]);
-            ui.text(text, label, Ui.TEXT, left + pad, y + (row - ui.lineHeight(label)) / 2.0, labelRoom);
+            ui.middle(text, label, Ui.TEXT, left + pad, y, row, labelRoom);
         }
     }
 

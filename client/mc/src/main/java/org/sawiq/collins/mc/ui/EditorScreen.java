@@ -259,13 +259,12 @@ public final class EditorScreen extends BoothScreen {
         ui.text(infoLine(), ui.font(12.5, false), Ui.MUTED, left, deckY + pad + px(24), right - left - badgeWidth - px(16));
 
         Font time = ui.font(12.5, true);
-        int timeY = timeline.y() + (timeline.height() - ui.lineHeight(time)) / 2;
         if (control.isLive()) {
             paintLive(ui, left, timeline.y() + timeline.height() / 2);
         } else {
-            ui.text(Timeline.formatTime(timeline.shownMs()), time, Ui.MUTED, left, timeY, px(56));
+            ui.middle(Timeline.formatTime(timeline.shownMs()), time, Ui.MUTED, left, timeline.y(), timeline.height(), px(56));
             String total = state.timeline().hasKnownDuration() ? Timeline.formatTime(control.durationMs()) : "--:--";
-            ui.text(total, time, Ui.MUTED, right - ui.textWidth(time, total), timeY, px(56));
+            ui.middle(total, time, Ui.MUTED, right - ui.textWidth(time, total), timeline.y(), timeline.height(), px(56));
         }
         ui.round(left, footerY - px(8), right - left, Math.max(1, px(1)), 0, Ui.DIVIDER);
         player.filter(p -> p.phase() == ScreenPlayer.Phase.FAILED).ifPresent(p -> paintFailure(ui, p));
@@ -315,7 +314,7 @@ public final class EditorScreen extends BoothScreen {
         String line = fresh ? message : hintLine();
         Color color = fresh ? (messageIsError ? Ui.DANGER : Ui.GOOD) : Ui.FAINT;
         Font font = ui.font(12.5, fresh);
-        ui.text(line, font, color, deckX + pad, footerY + (px(36) - ui.lineHeight(font)) / 2.0, footerTextRoom);
+        ui.middle(line, font, color, deckX + pad, footerY, px(36), footerTextRoom);
     }
 
     private String infoLine() {

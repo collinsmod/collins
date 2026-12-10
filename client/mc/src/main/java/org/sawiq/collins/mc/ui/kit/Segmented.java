@@ -38,7 +38,7 @@ public final class Segmented extends Widget {
             } else if (hover) {
                 ui.round(left + inset, y + inset, right - left - inset * 2, height - inset * 2, radius - inset, Ui.SURFACE);
             }
-            var color = !enabled ? Ui.FAINT : i == chosen || hover ? Ui.TEXT : Ui.MUTED;
+            var color = !enabled ? Ui.FAINT : i == chosen ? Ui.ACCENT_TEXT : hover ? Ui.TEXT : Ui.MUTED;
             ui.centered(options.get(i), ui.font(13, i == chosen), color, left + ui.px(4), y, right - left - ui.px(8), height);
         }
     }
