@@ -2,13 +2,13 @@ package org.sawiq.collins.mc;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Properties;
 import org.sawiq.collins.client.media.MediaDescriptor;
+import org.sawiq.collins.server.storage.AtomicFiles;
 
 /**
  * Player settings in {@code config/collins/client.properties}. Only behaviour is configurable; the look is
@@ -80,10 +80,8 @@ public record ClientConfig(boolean enabled, float volume, int maxActive, double 
                 """.formatted(enabled, volume, maxActive, maxDistance, maxHeight,
                 hardwareDecode.name().toLowerCase(Locale.ROOT), proxy, invites);
         try {
-            Files.createDirectories(file.getParent());
-            try (Writer writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-                writer.write(text);
-            }
+            // Written beside the file and renamed over it, so a crash mid-save keeps the old settings.
+            AtomicFiles.writeString(file, text);
         } catch (IOException ignored) {
             // A read-only config folder only means settings are not persisted.
         }
@@ -132,7 +130,8 @@ public record ClientConfig(boolean enabled, float volume, int maxActive, double 
 
     private static double number(Properties properties, String key, double fallback) {
         try {
-            return Double.parseDouble(properties.getProperty(key, "").strip());
+            double value = Double.parseDouble(properties.getProperty(key, "").strip());
+            return Double.isFinite(value) ? value : fallback;
         } catch (NumberFormatException e) {
             return fallback;
         }

@@ -31,6 +31,7 @@
   "collins.error.not_found": "This screen no longer exists.",
   "collins.error.invalid": "That value is not allowed.",
   "collins.error.rate_limited": "Too many actions. Wait a moment.",
+  "collins.error.no_answer": "The server did not answer. Try again.",
   "collins.error.unsupported": "The server does not support this.",
   "collins.error.too_far": "You are too far from the screen.",
   "collins.error.no_media": "This screen has no video yet.",

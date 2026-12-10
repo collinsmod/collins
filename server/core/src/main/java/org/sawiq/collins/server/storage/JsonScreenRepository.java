@@ -42,6 +42,7 @@ public final class JsonScreenRepository implements ScreenRepository {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     private final Path file;
+    private int skippedOnLoad;
 
     public JsonScreenRepository(Path file) {
         this.file = file;
@@ -49,6 +50,21 @@ public final class JsonScreenRepository implements ScreenRepository {
 
     public Path file() {
         return file;
+    }
+
+    /** How many screens the last {@link #loadAll()} could not read; the original file was set aside then. */
+    public int skippedOnLoad() {
+        return skippedOnLoad;
+    }
+
+    /**
+     * Moves an unreadable file out of the way so the next save cannot overwrite it, and returns where it went.
+     * Someone can still repair it by hand.
+     */
+    public Path setAside() throws IOException {
+        Path broken = file.resolveSibling(file.getFileName() + ".broken-" + System.currentTimeMillis());
+        Files.move(file, broken);
+        return broken;
     }
 
     @Override
@@ -64,9 +80,20 @@ public final class JsonScreenRepository implements ScreenRepository {
                 throw new IOException(file + " was written by a newer Collins (format " + format + ")");
             }
             List<Screen> screens = new ArrayList<>();
+            int skipped = 0;
             for (JsonElement element : root.getAsJsonArray("screens")) {
-                screens.add(readScreen(element.getAsJsonObject()));
+                try {
+                    screens.add(readScreen(element.getAsJsonObject()));
+                } catch (IllegalStateException | IllegalArgumentException | NullPointerException
+                         | UnsupportedOperationException | IndexOutOfBoundsException e) {
+                    skipped++;
+                }
             }
+            if (skipped > 0) {
+                // The next save drops the broken entries, so keep the file as it was for a manual fix.
+                Files.copy(file, file.resolveSibling(file.getFileName() + ".broken-" + System.currentTimeMillis()));
+            }
+            skippedOnLoad = skipped;
             return screens;
         } catch (JsonParseException | IllegalStateException | IllegalArgumentException | NullPointerException
                  | UnsupportedOperationException e) {

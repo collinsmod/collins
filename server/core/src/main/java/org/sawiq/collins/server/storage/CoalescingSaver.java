@@ -3,6 +3,7 @@ package org.sawiq.collins.server.storage;
 import java.io.IOException;
 import java.util.Collection;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -17,6 +18,8 @@ import org.sawiq.collins.server.platform.ServerLog;
  * is taken when the write starts, so it always contains the latest state.
  */
 public final class CoalescingSaver implements AutoCloseable {
+
+    private static final long RETRY_DELAY_MS = 30_000;
 
     private final ScreenRepository repository;
     private final Supplier<Collection<Screen>> snapshot;
@@ -38,8 +41,18 @@ public final class CoalescingSaver implements AutoCloseable {
     }
 
     public void markDirty() {
-        if (scheduled.compareAndSet(false, true)) {
-            executor.schedule(this::writeNow, delayMs, TimeUnit.MILLISECONDS);
+        scheduleWrite(delayMs);
+    }
+
+    private void scheduleWrite(long delay) {
+        if (!scheduled.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            executor.schedule(this::writeNow, delay, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException e) {
+            // Shutting down: close() writes the final state itself.
+            scheduled.set(false);
         }
     }
 
@@ -48,7 +61,9 @@ public final class CoalescingSaver implements AutoCloseable {
         try {
             repository.saveAll(snapshot.get());
         } catch (IOException | RuntimeException e) {
-            log.error("Could not save Collins screens; will retry on the next change", e);
+            log.error("Could not save Collins screens; trying again in " + RETRY_DELAY_MS / 1000 + " s", e);
+            // A full disk or a locked file usually clears up; waiting for the next change could take hours.
+            scheduleWrite(RETRY_DELAY_MS);
         }
     }
 

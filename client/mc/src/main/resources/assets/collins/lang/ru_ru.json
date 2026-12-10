@@ -31,6 +31,7 @@
   "collins.error.not_found": "Этого экрана больше нет.",
   "collins.error.invalid": "Такое значение недопустимо.",
   "collins.error.rate_limited": "Слишком много действий. Подождите немного.",
+  "collins.error.no_answer": "Сервер не ответил. Попробуйте ещё раз.",
   "collins.error.unsupported": "Сервер этого не поддерживает.",
   "collins.error.too_far": "Вы слишком далеко от экрана.",
   "collins.error.no_media": "На этом экране ещё нет видео.",

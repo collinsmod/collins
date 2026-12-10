@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 import org.sawiq.collins.client.screen.ClientScreens;
@@ -37,6 +38,7 @@ public final class ClientConnection {
     /** How often the clock is re-sampled after the initial burst. */
     private static final long CLOCK_INTERVAL_MS = 30_000;
     private static final int INITIAL_CLOCK_SAMPLES = 5;
+    private static final long ANSWER_TIMEOUT_SECONDS = 15;
 
     /** Sends one encoded serverbound packet on the Collins channel. */
     @FunctionalInterface
@@ -177,24 +179,21 @@ public final class ClientConnection {
 
     public CompletableFuture<ClientboundPackets.EditorOpened> openEditor(ScreenId screen) {
         int id = nextId.getAndIncrement();
-        CompletableFuture<ClientboundPackets.EditorOpened> future = new CompletableFuture<>();
-        pendingEditors.put(id, future);
+        CompletableFuture<ClientboundPackets.EditorOpened> future = track(pendingEditors, id);
         send(new ServerboundPackets.OpenEditor(id, screen));
         return future;
     }
 
     public CompletableFuture<ClientboundPackets.ActionResult> perform(ScreenId screen, long expectedRevision, ScreenAction action) {
         int id = nextId.getAndIncrement();
-        CompletableFuture<ClientboundPackets.ActionResult> future = new CompletableFuture<>();
-        pendingActions.put(id, future);
+        CompletableFuture<ClientboundPackets.ActionResult> future = track(pendingActions, id);
         send(new ServerboundPackets.PerformAction(id, screen, expectedRevision, action));
         return future;
     }
 
     public CompletableFuture<ClientboundPackets.ActionResult> requestShare(ScreenId screen, MediaRef media) {
         int id = nextId.getAndIncrement();
-        CompletableFuture<ClientboundPackets.ActionResult> future = new CompletableFuture<>();
-        pendingActions.put(id, future);
+        CompletableFuture<ClientboundPackets.ActionResult> future = track(pendingActions, id);
         send(new ServerboundPackets.RequestShare(id, screen, media));
         return future;
     }
@@ -217,6 +216,18 @@ public final class ClientConnection {
         pendingActions.clear();
         pendingPings.clear();
         screens.clear();
+    }
+
+    /**
+     * Registers a request that waits for an answer. The server may drop requests it considers spam without
+     * replying, so an unanswered request fails after a while instead of waiting forever.
+     */
+    private static <T> CompletableFuture<T> track(Map<Integer, CompletableFuture<T>> pending, int requestId) {
+        CompletableFuture<T> future = new CompletableFuture<>();
+        pending.put(requestId, future);
+        future.orTimeout(ANSWER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .whenComplete((value, error) -> pending.remove(requestId));
+        return future;
     }
 
     private <T> void complete(Map<Integer, CompletableFuture<T>> pending, int requestId, T value) {

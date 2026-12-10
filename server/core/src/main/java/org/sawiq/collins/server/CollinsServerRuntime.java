@@ -59,6 +59,10 @@ public final class CollinsServerRuntime implements AutoCloseable {
         JsonScreenRepository repository = new JsonScreenRepository(dataDirectory.resolve("screens.json"));
         List<Screen> loaded = repository.loadAll();
         log.info("Collins " + version + ": loaded " + loaded.size() + " screens");
+        if (repository.skippedOnLoad() > 0) {
+            log.warn("Skipped " + repository.skippedOnLoad() + " unreadable screens in " + repository.file()
+                    + "; the original file was copied next to it with a .broken suffix");
+        }
         return new CollinsServerRuntime(dataDirectory, version, log, rules, loaded, repository);
     }
 

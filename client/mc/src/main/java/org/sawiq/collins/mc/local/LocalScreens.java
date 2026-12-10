@@ -43,6 +43,11 @@ public final class LocalScreens implements AutoCloseable {
             service.load(repository.loadAll());
         } catch (IOException e) {
             CollinsClient.LOG.warn("Personal screens could not be read from {}; starting without them", file, e);
+            try {
+                CollinsClient.LOG.warn("Kept the unreadable file as {}", repository.setAside());
+            } catch (IOException moveFailed) {
+                CollinsClient.LOG.warn("Could not move {} aside; it will be overwritten", file, moveFailed);
+            }
         }
         this.owner = new Owner(playerId, playerName);
         this.saver = new CoalescingSaver(repository, service::all, new Log(), 500);

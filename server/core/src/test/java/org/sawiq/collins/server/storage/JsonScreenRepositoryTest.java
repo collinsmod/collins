@@ -50,9 +50,25 @@ class JsonScreenRepositoryTest {
     @Test
     void corruptFileIsReportedNotSwallowed() throws IOException {
         Path file = dir.resolve("screens.json");
-        Files.writeString(file, "{\"format\":1,\"screens\":[{\"id\":\"nope\"}]}");
+        Files.writeString(file, "{\"format\":1,\"screens\":[{\"id\":");
 
         assertThrows(IOException.class, () -> new JsonScreenRepository(file).loadAll());
+    }
+
+    @Test
+    void oneBrokenScreenDoesNotCostTheOthers() throws IOException {
+        Path file = dir.resolve("screens.json");
+        JsonScreenRepository repository = new JsonScreenRepository(file);
+        Screen screen = Screen.create("Зал", UUID.randomUUID(), TestActors.OVERWORLD, TestActors.WALL, 5);
+        repository.saveAll(List.of(screen));
+        String text = Files.readString(file);
+        Files.writeString(file, text.replace("\"screens\": [", "\"screens\": [{\"id\": \"nope\"},"));
+
+        assertEquals(List.of(screen), repository.loadAll());
+        assertEquals(1, repository.skippedOnLoad());
+        try (var siblings = Files.list(dir)) {
+            assertTrue(siblings.anyMatch(path -> path.getFileName().toString().startsWith("screens.json.broken-")));
+        }
     }
 
     @Test

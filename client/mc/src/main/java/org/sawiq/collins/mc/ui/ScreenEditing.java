@@ -11,6 +11,7 @@ import org.sawiq.collins.protocol.action.ScreenAction;
 import org.sawiq.collins.protocol.model.ScreenState;
 import org.sawiq.collins.protocol.model.ServerFeature;
 import org.sawiq.collins.protocol.packet.ResultCode;
+import org.sawiq.collins.protocol.packet.clientbound.ClientboundPackets;
 
 /** Where an editor's changes go: the server for server screens, the local store for personal ones. */
 public interface ScreenEditing {
@@ -47,7 +48,7 @@ public interface ScreenEditing {
 
             @Override
             public CompletableFuture<Result> perform(ScreenId id, long expectedRevision, ScreenAction action) {
-                return connection.perform(id, expectedRevision, action).thenApply(r -> new Result(r.result(), r.messageKey()));
+                return answered(connection.perform(id, expectedRevision, action));
             }
 
             @Override
@@ -62,9 +63,16 @@ public interface ScreenEditing {
 
             @Override
             public CompletableFuture<Result> requestShare(ScreenId id, MediaRef media) {
-                return connection.requestShare(id, media).thenApply(r -> new Result(r.result(), r.messageKey()));
+                return answered(connection.requestShare(id, media));
             }
         };
+    }
+
+    /** The server's answer, or a "no answer" failure when the request timed out or the connection closed. */
+    private static CompletableFuture<Result> answered(CompletableFuture<ClientboundPackets.ActionResult> request) {
+        return request.handle((answer, error) -> error == null
+                ? new Result(answer.result(), answer.messageKey())
+                : new Result(ResultCode.RATE_LIMITED, "collins.error.no_answer"));
     }
 
     static ScreenEditing local(LocalScreens screens) {
