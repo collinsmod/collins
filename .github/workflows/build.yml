@@ -35,8 +35,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/v2' }}
-        with:
-          cache-read-only: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/v2' }}
       - run: ./gradlew -Pcollins.platforms=paper build
 
   # One mod jar per Minecraft version and loader. These jars carry no native media engine (that needs the
@@ -62,6 +60,8 @@ jobs:
             21
             25
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/v2' }}
       - run: ./gradlew -Pcollins.platforms=${{ matrix.loader }} -Pcollins.mc=${{ matrix.mc }} :client:${{ matrix.loader }}:build
       - uses: actions/upload-artifact@v4
         with:
