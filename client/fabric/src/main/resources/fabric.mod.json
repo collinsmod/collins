@@ -16,6 +16,7 @@
     "client": ["org.sawiq.collins.fabric.CollinsFabricClient"],
     "main": ["org.sawiq.collins.fabric.CollinsFabric"]
   },
+  "mixins": ["${mixinConfig}"],
   "depends": {
     "fabricloader": ">=0.16.0",
     "fabric-api": "*",

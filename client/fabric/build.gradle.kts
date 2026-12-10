@@ -54,9 +54,12 @@ extensions.configure<SourceSetContainer> {
     named("main") {
         java.srcDir(mcShared.dir("main/java"))
         // Every compat.* seam (render, gui, ...) adds its epoch folder, shared and loader-specific.
-        for (seam in mc.filterKeys { it.startsWith("compat.") }.values) {
+        // fabric.hooks replaces the loader folder of compat.hooks where Fabric API broke on its own schedule.
+        for ((key, seam) in mc.filterKeys { it.startsWith("compat.") }) {
+            val loaderSeam = if (key == "compat.hooks") mc["fabric.hooks"] ?: seam else seam
             java.srcDir(mcShared.dir("$seam/java"))
-            java.srcDir(layout.projectDirectory.dir("src/$seam/java"))
+            java.srcDir(layout.projectDirectory.dir("src/$loaderSeam/java"))
+            resources.srcDir(layout.projectDirectory.dir("src/$loaderSeam/resources"))
         }
         resources.srcDir(mcShared.dir("main/resources"))
     }
@@ -96,6 +99,9 @@ tasks.named<ProcessResources>("processResources") {
         "version" to project.version.toString(),
         "minecraftRange" to mc.getValue("fabric.range"),
         "java" to javaVersion.toString(),
+        // Only versions without a world render event in Fabric API draw through a mixin (fabric.mixins); the
+        // rest name an empty config so fabric.mod.json stays valid JSON before expansion too.
+        "mixinConfig" to (mc["fabric.mixins"] ?: "collins.fabric.base.mixins.json"),
     )
     inputs.properties(props)
     filesMatching("fabric.mod.json") { expand(props) }
