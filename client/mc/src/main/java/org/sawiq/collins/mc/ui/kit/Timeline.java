@@ -1,13 +1,14 @@
 package org.sawiq.collins.mc.ui.kit;
 
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.geom.Ellipse2D;
 import java.util.function.LongConsumer;
 import java.util.function.LongSupplier;
-import net.minecraft.client.gui.Font;
-import org.sawiq.collins.mc.compat.UiCanvas;
 
 /**
- * Progress bar of a video that can be scrubbed. While dragging, the knob follows the pointer and the time under
- * it is shown; the seek is sent once on release.
+ * Progress bar of a video that can be scrubbed. Hovering shows the time under the pointer; while dragging the
+ * knob follows the pointer and the seek is sent once on release.
  */
 public final class Timeline extends Widget {
 
@@ -28,26 +29,42 @@ public final class Timeline extends Widget {
     }
 
     @Override
-    public void draw(UiCanvas canvas, Font font, int mouseX, int mouseY, boolean focused) {
+    public boolean followsPointer() {
+        return true;
+    }
+
+    @Override
+    public void paint(Ui ui, boolean hovered, boolean focused) {
         long duration = durationMs.getAsLong();
-        boolean hover = enabled && duration > 0 && contains(mouseX, mouseY);
-        int trackY = y + height / 2 - (hover || dragMs >= 0 ? 2 : 1);
-        int trackHeight = hover || dragMs >= 0 ? 4 : 2;
-        canvas.fill(x, trackY, x + width, trackY + trackHeight, Theme.RAISED_HOVER);
+        boolean active = enabled && duration > 0 && (hovered || dragMs >= 0);
+        int bar = ui.px(active ? 6 : 4);
+        double barY = y + (height - bar) / 2.0;
+        ui.round(x, barY, width, bar, bar / 2.0, Ui.SURFACE_HOVER);
         if (duration <= 0) {
             return;
         }
-        double share = Math.clamp((double) shownMs() / duration, 0, 1);
-        int knob = x + (int) Math.round(width * share);
-        canvas.fill(x, trackY, knob, trackY + trackHeight, enabled ? Theme.ACCENT : Theme.FAINT);
-        if (hover || dragMs >= 0) {
-            canvas.fill(knob - 1, y + 1, knob + 2, y + height - 1, Theme.TEXT);
-            long pointed = dragMs >= 0 ? dragMs : timeAt(mouseX);
-            String label = formatTime(pointed);
-            int labelX = Math.clamp((dragMs >= 0 ? knob : mouseX) - font.width(label) / 2, x, x + width - font.width(label));
-            Theme.box(canvas, labelX - 3, y - 13, labelX + font.width(label) + 3, y - 2, Theme.BOOTH_BLACK);
-            canvas.text(font, label, labelX, y - 11, Theme.TEXT);
+        if (active && dragMs < 0) {
+            double hoverShare = Math.clamp((pointerX - x) / width, 0, 1);
+            ui.round(x, barY, width * hoverShare, bar, bar / 2.0, Ui.SURFACE_PRESSED);
         }
+        double share = Math.clamp((double) shownMs() / duration, 0, 1);
+        double knobX = x + width * share;
+        ui.round(x, barY, knobX - x, bar, bar / 2.0, enabled ? Ui.ACCENT : Ui.FAINT);
+        if (!active) {
+            return;
+        }
+        double knob = ui.px(14);
+        ui.fill(new Ellipse2D.Double(knobX - knob / 2, y + (height - knob) / 2, knob, knob), Color.WHITE);
+        long pointed = dragMs >= 0 ? dragMs : timeAt(pointerX);
+        String label = formatTime(pointed);
+        Font font = ui.font(12, true);
+        int labelWidth = ui.textWidth(font, label) + ui.px(14);
+        int labelHeight = ui.px(22);
+        double anchor = dragMs >= 0 ? knobX : Math.clamp(pointerX, x, x + width);
+        double labelX = Math.clamp(anchor - labelWidth / 2.0, x - ui.px(8), x + width - labelWidth + ui.px(8));
+        double labelY = y - labelHeight - ui.px(4);
+        ui.round(labelX, labelY, labelWidth, labelHeight, ui.px(6), new Color(8, 8, 12, 235));
+        ui.centered(label, font, Ui.TEXT, labelX, labelY, labelWidth, labelHeight);
     }
 
     @Override

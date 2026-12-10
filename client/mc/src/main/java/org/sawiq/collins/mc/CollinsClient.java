@@ -34,6 +34,7 @@ import org.sawiq.collins.mc.playback.PlayerContext;
 import org.sawiq.collins.mc.playback.ScreenPlayer;
 import org.sawiq.collins.mc.share.ShareInbox;
 import org.sawiq.collins.mc.ui.EditorScreen;
+import org.sawiq.collins.mc.ui.kit.Ui;
 import org.sawiq.collins.protocol.model.ClientCapabilities;
 import org.sawiq.collins.protocol.model.ScreenState;
 import org.sawiq.collins.protocol.model.ServerFeature;
@@ -82,6 +83,7 @@ public final class CollinsClient {
         if (instance == null) {
             instance = new CollinsClient(bridge);
             instance.loadNativesInBackground();
+            Ui.warmUp();
         }
         return instance;
     }

@@ -1,14 +1,14 @@
 package org.sawiq.collins.mc.ui.kit;
 
+import java.awt.Color;
+import java.awt.geom.Ellipse2D;
 import java.util.function.DoubleConsumer;
 import java.util.function.DoubleFunction;
 import java.util.function.DoubleSupplier;
-import net.minecraft.client.gui.Font;
-import org.sawiq.collins.mc.compat.UiCanvas;
 
 /**
- * A horizontal value control with its label inside. Dragging previews the value locally; {@code onCommit}
- * runs once on release (or per scroll step), so server-side settings are not sent for every pixel.
+ * A track with a round knob and its value as text on the right. Dragging previews the value locally;
+ * {@code onCommit} runs once on release (or per scroll step), so server settings are not sent for every pixel.
  */
 public final class Slider extends Widget {
 
@@ -19,6 +19,8 @@ public final class Slider extends Widget {
     private final DoubleFunction<String> label;
     private final DoubleConsumer onCommit;
     private double dragValue = Double.NaN;
+    /** Track width from the last paint; the value label takes the rest. */
+    private int track;
 
     public Slider(double min, double max, double step, DoubleSupplier value, DoubleFunction<String> label,
                   DoubleConsumer onCommit) {
@@ -34,42 +36,50 @@ public final class Slider extends Widget {
         return Double.isNaN(dragValue) ? value.getAsDouble() : dragValue;
     }
 
-    @Override
-    public void draw(UiCanvas canvas, Font font, int mouseX, int mouseY, boolean focused) {
-        boolean hover = enabled && (contains(mouseX, mouseY) || !Double.isNaN(dragValue));
-        Theme.box(canvas, x, y, x + width, y + height, hover ? Theme.RAISED_HOVER : Theme.RAISED);
-        double share = Math.clamp((shown() - min) / (max - min), 0, 1);
-        int filled = x + (int) Math.round((width - 2) * share);
-        if (filled > x + 1) {
-            canvas.fill(x + 1, y + 1, filled + 1, y + height - 1, enabled ? Theme.ACCENT_TINT : Theme.SUNKEN);
-        }
-        // The knob sits on the bottom edge so it never cuts through the label.
-        int knob = Math.clamp(filled - 2, x + 1, x + width - 7);
-        canvas.fill(knob, y + height - 3, knob + 6, y + height - 1, enabled ? Theme.ACCENT : Theme.FAINT);
-        String text = font.plainSubstrByWidth(label.apply(shown()), width - 6);
-        canvas.text(font, text, x + (width - font.width(text)) / 2, y + (height - 8) / 2, enabled ? Theme.TEXT : Theme.FAINT);
+    private int trackWidth(Ui ui) {
+        return width - labelWidth(ui) - ui.px(10);
+    }
+
+    private int labelWidth(Ui ui) {
+        return ui.px(78);
     }
 
     @Override
-    public boolean mouseDown(double mouseX, double mouseY, int button) {
+    public void paint(Ui ui, boolean hovered, boolean focused) {
+        track = trackWidth(ui);
+        double share = Math.clamp((shown() - min) / (max - min), 0, 1);
+        int barHeight = ui.px(4);
+        double barY = y + (height - barHeight) / 2.0;
+        ui.round(x, barY, track, barHeight, barHeight / 2.0, Ui.SURFACE_HOVER);
+        ui.round(x, barY, track * share, barHeight, barHeight / 2.0, enabled ? Ui.ACCENT : Ui.FAINT);
+        boolean active = enabled && (hovered || !Double.isNaN(dragValue));
+        double knob = ui.px(active ? 14 : 12);
+        double knobX = x + track * share - knob / 2;
+        ui.fill(new Ellipse2D.Double(knobX, y + (height - knob) / 2, knob, knob), enabled ? Color.WHITE : Ui.FAINT);
+        ui.text(label.apply(shown()), ui.font(12.5, true), enabled ? Ui.TEXT : Ui.FAINT,
+                x + track + ui.px(10), y + (height - ui.lineHeight(ui.font(12.5, true))) / 2.0, labelWidth(ui));
+    }
+
+    @Override
+    public boolean mouseDown(double px, double py, int button) {
         if (!enabled || button != 0) {
             return false;
         }
-        dragValue = valueAt(mouseX);
+        dragValue = valueAt(px);
         return true;
     }
 
     @Override
-    public void mouseDrag(double mouseX, double mouseY) {
+    public void mouseDrag(double px, double py) {
         if (!Double.isNaN(dragValue)) {
-            dragValue = valueAt(mouseX);
+            dragValue = valueAt(px);
         }
     }
 
     @Override
-    public void mouseUp(double mouseX, double mouseY) {
+    public void mouseUp(double px, double py) {
         if (!Double.isNaN(dragValue)) {
-            double committed = valueAt(mouseX);
+            double committed = valueAt(px);
             dragValue = Double.NaN;
             onCommit.accept(committed);
         }
@@ -84,8 +94,8 @@ public final class Slider extends Widget {
         return true;
     }
 
-    private double valueAt(double mouseX) {
-        double share = Math.clamp((mouseX - x - 1) / (width - 2), 0, 1);
+    private double valueAt(double px) {
+        double share = Math.clamp((px - x) / Math.max(1, track), 0, 1);
         return snap(min + share * (max - min));
     }
 

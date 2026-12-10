@@ -3,10 +3,8 @@ package org.sawiq.collins.mc.ui.kit;
 import java.util.List;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
-import net.minecraft.client.gui.Font;
-import org.sawiq.collins.mc.compat.UiCanvas;
 
-/** A row of mutually exclusive options; the chosen one is tinted and underlined with the accent. */
+/** Mutually exclusive options in one rounded track; the chosen one sits on a raised accent pill. */
 public final class Segmented extends Widget {
 
     private final List<String> options;
@@ -20,22 +18,28 @@ public final class Segmented extends Widget {
     }
 
     @Override
-    public void draw(UiCanvas canvas, Font font, int mouseX, int mouseY, boolean focused) {
-        Theme.box(canvas, x, y, x + width, y + height, Theme.RAISED);
+    public boolean followsPointer() {
+        return true;
+    }
+
+    @Override
+    public void paint(Ui ui, boolean hovered, boolean focused) {
+        double radius = ui.px(8);
+        ui.round(x, y, width, height, radius, Ui.SURFACE);
         int chosen = selected.getAsInt();
+        int inset = ui.px(3);
         for (int i = 0; i < options.size(); i++) {
             int left = segmentLeft(i);
             int right = segmentLeft(i + 1);
-            boolean hover = enabled && mouseX >= left && mouseX < right && contains(mouseX, mouseY);
+            boolean hover = enabled && hovered && pointerX >= left && pointerX < right;
             if (i == chosen) {
-                Theme.box(canvas, left + 1, y + 1, right - 1, y + height - 1, Theme.ACCENT_TINT);
-                canvas.fill(left + 3, y + height - 2, right - 3, y + height - 1, enabled ? Theme.ACCENT : Theme.FAINT);
+                ui.round(left + inset, y + inset, right - left - inset * 2, height - inset * 2, radius - inset,
+                        enabled ? Ui.ACCENT_SOFT : Ui.SURFACE_HOVER);
             } else if (hover) {
-                Theme.box(canvas, left + 1, y + 1, right - 1, y + height - 1, Theme.RAISED_HOVER);
+                ui.round(left + inset, y + inset, right - left - inset * 2, height - inset * 2, radius - inset, Ui.SURFACE);
             }
-            int color = !enabled ? Theme.FAINT : i == chosen || hover ? Theme.TEXT : Theme.MUTED;
-            String text = font.plainSubstrByWidth(options.get(i), right - left - 4);
-            canvas.text(font, text, left + (right - left - font.width(text)) / 2, y + (height - 8) / 2, color);
+            var color = !enabled ? Ui.FAINT : i == chosen || hover ? Ui.TEXT : Ui.MUTED;
+            ui.centered(options.get(i), ui.font(13, i == chosen), color, left + ui.px(4), y, right - left - ui.px(8), height);
         }
     }
 
@@ -44,12 +48,12 @@ public final class Segmented extends Widget {
     }
 
     @Override
-    public boolean mouseDown(double mouseX, double mouseY, int button) {
+    public boolean mouseDown(double px, double py, int button) {
         if (!enabled || button != 0) {
             return false;
         }
         for (int i = 0; i < options.size(); i++) {
-            if (mouseX < segmentLeft(i + 1)) {
+            if (px < segmentLeft(i + 1)) {
                 if (i != selected.getAsInt()) {
                     onSelect.accept(i);
                 }

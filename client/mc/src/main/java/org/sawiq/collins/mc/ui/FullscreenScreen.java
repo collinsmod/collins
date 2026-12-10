@@ -1,5 +1,9 @@
 package org.sawiq.collins.mc.ui;
 
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.GradientPaint;
+import java.awt.Rectangle;
 import java.util.Locale;
 import java.util.Optional;
 import net.minecraft.client.gui.screens.Screen;
@@ -12,8 +16,9 @@ import org.sawiq.collins.mc.compat.UiCanvas;
 import org.sawiq.collins.mc.playback.ScreenPlayer;
 import org.sawiq.collins.mc.ui.kit.BoothScreen;
 import org.sawiq.collins.mc.ui.kit.Button;
-import org.sawiq.collins.mc.ui.kit.Theme;
+import org.sawiq.collins.mc.ui.kit.Icon;
 import org.sawiq.collins.mc.ui.kit.Timeline;
+import org.sawiq.collins.mc.ui.kit.Ui;
 import org.sawiq.collins.mc.ui.kit.UiKey;
 import org.sawiq.collins.protocol.action.ActionKind;
 import org.sawiq.collins.protocol.packet.ResultCode;
@@ -25,7 +30,6 @@ import org.sawiq.collins.protocol.packet.ResultCode;
 final class FullscreenScreen extends BoothScreen {
 
     private static final long CONTROLS_SHOWN_MS = 2_500;
-    private static final int BAR_HEIGHT = 34;
 
     private final ScreenControl control;
     private final Screen parent;
@@ -34,6 +38,8 @@ final class FullscreenScreen extends BoothScreen {
     private int lastMouseX = -1;
     private int lastMouseY = -1;
     private String error = "";
+    private int barTop;
+    private int pad;
 
     FullscreenScreen(ScreenControl control, Screen parent) {
         super(Component.translatable("collins.ui.fullscreen"));
@@ -44,16 +50,20 @@ final class FullscreenScreen extends BoothScreen {
 
     @Override
     protected void layout() {
-        int barY = height - BAR_HEIGHT + 8;
-        int left = 12;
-        add(new Button(() -> control.state().timeline().paused() ? "▶" : "❚❚", Button.Style.PRIMARY,
-                () -> control.togglePause(this::onResult))).at(left, barY, 34, Theme.CONTROL)
+        pad = px(28);
+        int barHeight = px(150);
+        barTop = windowHeight - barHeight;
+        surface(0, barTop, windowWidth, barHeight);
+        int row = windowHeight - pad - px(44);
+        add(new Button(() -> "", () -> control.state().timeline().paused() ? Icon.PLAY : Icon.PAUSE, Button.Style.PRIMARY,
+                () -> control.togglePause(this::onResult)).round()).at(pad, row, px(44), px(44))
                 .setEnabled(control.allows(ActionKind.PLAY));
         timeline = add(new Timeline(control::positionMs, control::durationMs, ms -> control.seekTo(ms, this::onResult)));
-        timeline.at(left + 86, barY + 4, width - left - 86 - 140, 10);
+        timeline.at(pad, row - px(34), windowWidth - pad * 2, px(20));
         timeline.setEnabled(control.allows(ActionKind.SEEK) && !control.isLive());
-        add(new Button(I18n.get("collins.ui.exit_fullscreen"), Button.Style.GHOST, this::onClose))
-                .at(width - 104, barY, 92, Theme.CONTROL);
+        int exitWidth = px(150);
+        add(new Button(() -> I18n.get("collins.ui.exit_fullscreen"), () -> Icon.FULLSCREEN, Button.Style.GHOST, this::onClose))
+                .at(windowWidth - pad - exitWidth, row + px(2), exitWidth, px(40));
     }
 
     private boolean controlsVisible() {
@@ -66,37 +76,18 @@ final class FullscreenScreen extends BoothScreen {
     }
 
     @Override
-    protected void drawBackdrop(UiCanvas canvas) {
-        canvas.fill(0, 0, width, height, Theme.BOOTH_BLACK);
+    protected long repaintIntervalMs() {
+        return 100;
     }
 
     @Override
-    protected void drawPanels(UiCanvas canvas, int mouseX, int mouseY) {
-        if (mouseX != lastMouseX || mouseY != lastMouseY) {
-            lastMouseX = mouseX;
-            lastMouseY = mouseY;
-            lastActivityMs = System.currentTimeMillis();
-        }
+    protected void drawUnder(UiCanvas canvas) {
+        canvas.fill(0, 0, width, height, 0xFF000000);
         control.refresh();
         Optional<ScreenPlayer> player = control.player();
         ScreenTexture texture = player.map(ScreenPlayer::texture).orElse(null);
         if (texture != null && texture.hasPicture()) {
             drawPicture(canvas, texture);
-        } else {
-            String key = player.map(p -> p.phase() == ScreenPlayer.Phase.FAILED).orElse(false) ? "failed" : "loading";
-            String text = I18n.get("collins.ui.status." + key);
-            canvas.text(font, text, (width - font.width(text)) / 2, height / 2 - 4, Theme.MUTED);
-        }
-        if (controlsVisible()) {
-            Theme.fade(canvas, 0, height - BAR_HEIGHT - 30, width, height, 0x00000000, 0xD0050608);
-            Theme.fade(canvas, 0, 0, width, 30, 0xC0050608, 0x00000000);
-            canvas.text(font, font.plainSubstrByWidth(control.state().name(), width / 2), 12, 10, Theme.TEXT);
-            StatusBadge.draw(canvas, font, control, width - 12, 8);
-            int timeY = height - BAR_HEIGHT + 13;
-            String time = control.isLive() ? I18n.get("collins.ui.status.live") : Timeline.formatTime(timeline.shownMs());
-            canvas.text(font, time, 12 + 40, timeY, control.isLive() ? Theme.DANGER : Theme.MUTED);
-            String total = control.durationMs() > 0 ? Timeline.formatTime(control.durationMs()) : "";
-            canvas.text(font, total, width - 104 - 8 - font.width(total), timeY, Theme.MUTED);
         }
     }
 
@@ -115,10 +106,41 @@ final class FullscreenScreen extends BoothScreen {
     }
 
     @Override
-    protected void drawOverlay(UiCanvas canvas, int mouseX, int mouseY) {
-        if (!error.isEmpty() && controlsVisible()) {
-            canvas.text(font, error, 12, height - BAR_HEIGHT - 6, Theme.DANGER);
+    protected void paint(Ui ui) {
+        var g = ui.graphics();
+        // Past its end point the gradient keeps the end colour, so the lower part is solid enough for text.
+        g.setPaint(new GradientPaint(0, barTop, new Color(0, 0, 0, 0), 0, barTop + (windowHeight - barTop) * 0.6f,
+                new Color(4, 4, 8, 205)));
+        g.fill(new Rectangle(0, barTop, windowWidth, windowHeight - barTop));
+        Optional<ScreenPlayer> player = control.player();
+        int badgeWidth = StatusBadge.paint(ui, control.state(), player, windowWidth - pad, timeline.y() - px(42));
+        ui.text(control.state().name(), ui.font(17, true), Ui.TEXT, pad, timeline.y() - px(42),
+                windowWidth - pad * 2 - badgeWidth - px(16));
+
+        Font time = ui.font(13, true);
+        int textX = pad + px(58);
+        int rowCenter = windowHeight - pad - px(22);
+        if (control.isLive()) {
+            ui.text(I18n.get("collins.ui.status.live"), time, Ui.DANGER, textX, rowCenter - ui.lineHeight(time) / 2.0, px(120));
+        } else {
+            String now = Timeline.formatTime(timeline.shownMs());
+            String total = control.durationMs() > 0 ? " / " + Timeline.formatTime(control.durationMs()) : "";
+            ui.text(now, time, Ui.TEXT, textX, rowCenter - ui.lineHeight(time) / 2.0, px(120));
+            ui.text(total, time, Ui.MUTED, textX + ui.textWidth(time, now), rowCenter - ui.lineHeight(time) / 2.0, px(120));
         }
+        if (!error.isEmpty()) {
+            ui.text(error, ui.font(13, true), Ui.DANGER, textX + px(150), rowCenter - ui.lineHeight(time) / 2.0,
+                    windowWidth - textX - px(150) - px(200));
+        } else if (player.map(p -> p.texture() == null || !p.texture().hasPicture()).orElse(true)) {
+            String key = player.map(p -> p.phase() == ScreenPlayer.Phase.FAILED).orElse(false) ? "failed" : "loading";
+            ui.text(I18n.get("collins.ui.status." + key), time, Ui.MUTED, textX + px(150),
+                    rowCenter - ui.lineHeight(time) / 2.0, px(200));
+        }
+    }
+
+    @Override
+    protected void pointerMoved() {
+        lastActivityMs = System.currentTimeMillis();
     }
 
     @Override
@@ -152,10 +174,11 @@ final class FullscreenScreen extends BoothScreen {
     private void onResult(ScreenEditing.Result result) {
         error = result.code() == ResultCode.OK ? "" : I18n.get(result.messageKey().isEmpty()
                 ? "collins.error." + result.code().name().toLowerCase(Locale.ROOT) : result.messageKey());
+        repaint();
     }
 
     @Override
-    public void removed() {
+    protected void onRemoved() {
         control.player().ifPresent(player -> player.setFullscreen(false));
     }
 

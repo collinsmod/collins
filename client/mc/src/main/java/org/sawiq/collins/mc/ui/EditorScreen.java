@@ -1,5 +1,7 @@
 package org.sawiq.collins.mc.ui;
 
+import java.awt.Color;
+import java.awt.Font;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -18,12 +20,12 @@ import org.sawiq.collins.mc.local.LocalScreens;
 import org.sawiq.collins.mc.playback.ScreenPlayer;
 import org.sawiq.collins.mc.ui.kit.BoothScreen;
 import org.sawiq.collins.mc.ui.kit.Button;
+import org.sawiq.collins.mc.ui.kit.Icon;
 import org.sawiq.collins.mc.ui.kit.Segmented;
 import org.sawiq.collins.mc.ui.kit.Slider;
 import org.sawiq.collins.mc.ui.kit.TextField;
-import org.sawiq.collins.mc.ui.kit.TextWrap;
-import org.sawiq.collins.mc.ui.kit.Theme;
 import org.sawiq.collins.mc.ui.kit.Timeline;
+import org.sawiq.collins.mc.ui.kit.Ui;
 import org.sawiq.collins.mc.ui.kit.UiKey;
 import org.sawiq.collins.mc.ui.kit.Widget;
 import org.sawiq.collins.protocol.action.ActionKind;
@@ -41,8 +43,6 @@ import org.sawiq.collins.protocol.packet.clientbound.ClientboundPackets;
  */
 public final class EditorScreen extends BoothScreen {
 
-    private static final int PAD = 10;
-    private static final int DECK_HEIGHT = 148;
     private static final long MESSAGE_MS = 5_000;
     private static final long SEEK_STEP_MS = 5_000;
     private static final long SEEK_LONG_STEP_MS = 15_000;
@@ -54,9 +54,14 @@ public final class EditorScreen extends BoothScreen {
     private String message = "";
     private boolean messageIsError;
     private long messageAtMs;
+    private long shownRevision = -1;
     private int deckX;
     private int deckY;
     private int deckWidth;
+    private int deckHeight;
+    private int pad;
+    private int footerY;
+    private int footerTextRoom;
 
     private EditorScreen(ScreenControl control, String denied) {
         super(Component.translatable("collins.editor.title"));
@@ -87,83 +92,129 @@ public final class EditorScreen extends BoothScreen {
     @Override
     protected void layout() {
         if (control == null) {
-            add(new Button(I18n.get("gui.done"), Button.Style.SECONDARY, this::onClose))
-                    .at(width / 2 - 50, height / 2 + 12, 100, Theme.CONTROL);
+            layoutDenied();
             return;
         }
-        deckWidth = Math.min(width - 16, 480);
-        deckX = (width - deckWidth) / 2;
-        deckY = height - DECK_HEIGHT - 8;
-        int left = deckX + PAD;
-        int right = deckX + deckWidth - PAD;
+        pad = px(22);
+        deckWidth = Math.min(windowWidth - px(32), px(760));
+        deckHeight = px(334);
+        deckX = (windowWidth - deckWidth) / 2;
+        deckY = windowHeight - deckHeight - px(20);
+        surface(deckX - px(30), deckY - px(120), deckWidth + px(60), deckHeight + px(150));
+        int left = deckX + pad;
+        int right = deckX + deckWidth - pad;
         int inner = right - left;
 
+        int timeRoom = px(58);
+        int row = deckY + pad + px(58);
         timeline = add(new Timeline(control::positionMs, control::durationMs, ms -> control.seekTo(ms, this::onResult)));
-        timeline.at(left + 38, deckY + 30, inner - 76, 10);
+        timeline.at(left + timeRoom, row, inner - timeRoom * 2, px(20));
         timeline.setEnabled(control.allows(ActionKind.SEEK) && !control.isLive());
 
-        layoutTransport(left, right, deckY + 48);
+        row += px(32);
+        layoutTransport(left, right, row);
 
+        row += px(62);
+        int showWidth = px(132);
         urlField = add(new TextField(I18n.get("collins.editor.url_hint"), 2048, url -> setMedia()));
-        urlField.at(left, deckY + 74, inner - 86, Theme.CONTROL);
+        urlField.at(left, row, inner - showWidth - px(10), px(40));
         urlField.setText(state().media().url());
-        addShowButton(right - 82, deckY + 74);
+        addShowButton(right - showWidth, row, showWidth, px(40));
 
-        int row = deckY + 100;
-        int modeWidth = inner * 11 / 20;
+        row += px(52);
+        layoutOptions(left, inner, row);
+
+        footerY = row + px(54);
+        layoutFooter(left, right, footerY);
+    }
+
+    private void layoutDenied() {
+        deckWidth = Math.min(windowWidth - px(32), px(440));
+        deckHeight = px(150);
+        deckX = (windowWidth - deckWidth) / 2;
+        deckY = (windowHeight - deckHeight) / 2;
+        surface(deckX - px(30), deckY - px(30), deckWidth + px(60), deckHeight + px(60));
+        add(Button.text(I18n.get("gui.done"), Button.Style.SECONDARY, this::onClose))
+                .at(deckX + deckWidth - px(22) - px(110), deckY + deckHeight - px(22) - px(38), px(110), px(38));
+    }
+
+    private void layoutTransport(int left, int right, int row) {
+        int size = px(44);
+        int small = px(40);
+        int top = row + (size - small) / 2;
+        allowedOnly(add(Button.icon(Icon.BACK, Button.Style.GHOST, () -> control.seekBy(-10_000, this::onResult)))
+                .at(left, top, small, small), ActionKind.SEEK);
+        allowedOnly(add(new Button(() -> "", () -> state().timeline().paused() ? Icon.PLAY : Icon.PAUSE, Button.Style.PRIMARY,
+                () -> control.togglePause(this::onResult)).round()).at(left + small + px(8), row, size, size), ActionKind.PLAY);
+        allowedOnly(add(Button.icon(Icon.FORWARD, Button.Style.GHOST, () -> control.seekBy(10_000, this::onResult)))
+                .at(left + small + size + px(16), top, small, small), ActionKind.SEEK);
+        allowedOnly(add(Button.icon(Icon.STOP, Button.Style.GHOST, () -> control.perform(new ScreenAction.Stop(), this::onResult)))
+                .at(left + small * 2 + size + px(24), top, small, small), ActionKind.STOP);
+        int sliderWidth = Math.min(px(230), right - left - px(260));
+        allowedOnly(add(new Slider(0, ScreenSettings.MAX_VOLUME, 0.05, () -> state().settings().volume(),
+                v -> Math.round(v * 100) + "%", v -> control.setVolume(v, this::onResult)))
+                .at(right - sliderWidth, row, sliderWidth, size), ActionKind.SET_SETTINGS);
+    }
+
+    private void layoutOptions(int left, int inner, int row) {
+        int height = px(38);
+        int gap = px(10);
+        int modeWidth = inner * 52 / 100;
+        int fitWidth = (inner - modeWidth - gap * 2) / 2;
         PlaybackMode[] modes = PlaybackMode.values();
         allowedOnly(add(new Segmented(
                 List.of(modes).stream().map(m -> I18n.get("collins.ui.mode." + m.name().toLowerCase(Locale.ROOT))).toList(),
                 () -> state().mode().ordinal(), i -> control.perform(new ScreenAction.SetMode(modes[i]), this::onResult)))
-                .at(left, row, modeWidth, Theme.CONTROL), ActionKind.SET_MODE);
-        int fitWidth = (inner - modeWidth - 8) * 3 / 5;
+                .at(left, row, modeWidth, height), ActionKind.SET_MODE);
         allowedOnly(add(new Button(() -> I18n.get("collins.fit." + state().settings().fit().name().toLowerCase(Locale.ROOT)),
-                Button.Style.SECONDARY, () -> control.cycleFit(this::onResult)))
-                .at(left + modeWidth + 4, row, fitWidth, Theme.CONTROL), ActionKind.SET_SETTINGS);
-        allowedOnly(add(new Button(I18n.get("collins.ui.loop"), Button.Style.SECONDARY,
+                () -> Icon.FIT, Button.Style.SECONDARY, () -> control.cycleFit(this::onResult)))
+                .at(left + modeWidth + gap, row, fitWidth, height), ActionKind.SET_SETTINGS);
+        int loopX = left + modeWidth + fitWidth + gap * 2;
+        allowedOnly(add(new Button(() -> I18n.get("collins.ui.loop"), () -> Icon.LOOP, Button.Style.SECONDARY,
                 () -> control.perform(new ScreenAction.SetLoop(!state().timeline().loop()), this::onResult))
                 .selectedWhen(() -> state().timeline().loop()))
-                .at(left + modeWidth + fitWidth + 8, row, right - (left + modeWidth + fitWidth + 8), Theme.CONTROL), ActionKind.SET_LOOP);
-
-        layoutFooter(right, deckY + 124);
+                .at(loopX, row, left + inner - loopX, height), ActionKind.SET_LOOP);
     }
 
-    private void layoutTransport(int left, int right, int row) {
-        allowedOnly(add(new Button("-10", Button.Style.SECONDARY, () -> control.seekBy(-10_000, this::onResult)))
-                .at(left, row, 30, Theme.CONTROL), ActionKind.SEEK);
-        allowedOnly(add(new Button(() -> state().timeline().paused() ? "▶" : "❚❚", Button.Style.PRIMARY,
-                () -> control.togglePause(this::onResult))).at(left + 34, row, 42, Theme.CONTROL), ActionKind.PLAY);
-        allowedOnly(add(new Button("+10", Button.Style.SECONDARY, () -> control.seekBy(10_000, this::onResult)))
-                .at(left + 80, row, 30, Theme.CONTROL), ActionKind.SEEK);
-        allowedOnly(add(new Button("■", Button.Style.SECONDARY, () -> control.perform(new ScreenAction.Stop(), this::onResult)))
-                .at(left + 114, row, 24, Theme.CONTROL), ActionKind.STOP);
-        int sliderWidth = Math.min(160, right - left - 150);
-        allowedOnly(add(new Slider(0, ScreenSettings.MAX_VOLUME, 0.05, () -> state().settings().volume(),
-                v -> I18n.get("collins.editor.volume", Math.round(v * 100)), v -> control.setVolume(v, this::onResult)))
-                .at(right - sliderWidth, row, sliderWidth, Theme.CONTROL), ActionKind.SET_SETTINGS);
-    }
-
-    private void layoutFooter(int right, int row) {
-        allowedOnly(add(new Button(I18n.get("collins.editor.delete"), Button.Style.DANGER, this::confirmDelete))
-                .at(right - 60, row, 60, Theme.CONTROL), ActionKind.DELETE);
-        add(new Button(I18n.get("collins.ui.settings"), Button.Style.GHOST, () -> GuiAccess.setScreen(new SettingsScreen(this))))
-                .at(right - 136, row, 72, Theme.CONTROL);
-        add(new Button(I18n.get("collins.ui.fullscreen"), Button.Style.GHOST, this::openFullscreen))
-                .at(right - 212, row, 72, Theme.CONTROL);
-        if (control.editing().isPersonal()) {
-            add(new Button(I18n.get("collins.editor.invite"), Button.Style.GHOST, this::invite))
-                    .at(right - 288, row, 72, Theme.CONTROL);
+    private void layoutFooter(int left, int right, int row) {
+        int height = px(36);
+        boolean labels = deckWidth >= px(700);
+        record Action(Icon icon, String key, Button.Style style, Runnable run, ActionKind needs) {
         }
+        List<Action> actions = new java.util.ArrayList<>();
+        if (control.editing().isPersonal()) {
+            actions.add(new Action(Icon.INVITE, "collins.editor.invite", Button.Style.GHOST, this::invite, null));
+        }
+        actions.add(new Action(Icon.FULLSCREEN, "collins.ui.fullscreen", Button.Style.GHOST, this::openFullscreen, null));
+        actions.add(new Action(Icon.SETTINGS, "collins.ui.settings", Button.Style.GHOST,
+                () -> GuiAccess.setScreen(new SettingsScreen(this)), null));
+        actions.add(new Action(Icon.TRASH, "collins.editor.delete", Button.Style.DANGER, this::confirmDelete, ActionKind.DELETE));
+        int x = right;
+        for (int i = actions.size() - 1; i >= 0; i--) {
+            Action action = actions.get(i);
+            int width = labels ? px(action.icon() == Icon.FULLSCREEN ? 156 : 124) : height;
+            x -= width;
+            Button button = labels
+                    ? new Button(() -> I18n.get(action.key()), action::icon, action.style(), action.run())
+                    : Button.icon(action.icon(), action.style(), action.run());
+            add(button).at(x, row, width, height);
+            if (action.needs() != null) {
+                allowedOnly(button, action.needs());
+            }
+            x -= px(6);
+        }
+        footerTextRoom = x - left - px(10);
     }
 
     /** "Show" for editors; "Ask to show" for players who may only request a share. */
-    private void addShowButton(int x, int y) {
+    private void addShowButton(int x, int y, int w, int h) {
         if (control.allows(ActionKind.SET_MEDIA) || !control.editing().canRequestShare()) {
-            allowedOnly(add(new Button(I18n.get("collins.editor.show"), Button.Style.PRIMARY, this::setMedia))
-                    .at(x, y, 82, Theme.CONTROL), ActionKind.SET_MEDIA);
+            allowedOnly(add(new Button(() -> I18n.get("collins.editor.show"), () -> Icon.PLAY, Button.Style.PRIMARY, this::setMedia))
+                    .at(x, y, w, h), ActionKind.SET_MEDIA);
             return;
         }
-        add(new Button(I18n.get("collins.editor.ask"), Button.Style.PRIMARY, this::requestShare)).at(x, y, 82, Theme.CONTROL);
+        add(new Button(() -> I18n.get("collins.editor.ask"), () -> Icon.LINK, Button.Style.PRIMARY, this::requestShare))
+                .at(x, y, w, h);
     }
 
     private <T extends Widget> T allowedOnly(T widget, ActionKind kind) {
@@ -171,76 +222,118 @@ public final class EditorScreen extends BoothScreen {
         return widget;
     }
 
+    /** Picks up state from the server every frame; the panel is repainted only when it changed. */
     @Override
-    protected void drawBackdrop(UiCanvas canvas) {
-        int from = control == null ? 0 : deckY - 40;
-        Theme.fade(canvas, 0, from, width, height, 0x00000000, 0xB0050608);
+    protected void drawUnder(UiCanvas canvas) {
+        if (control == null) {
+            return;
+        }
+        long revision = control.refresh().revision();
+        if (revision != shownRevision) {
+            shownRevision = revision;
+            repaint();
+        }
     }
 
     @Override
-    protected void drawPanels(UiCanvas canvas, int mouseX, int mouseY) {
+    protected long repaintIntervalMs() {
+        boolean moving = control != null && !state().timeline().paused() && state().media().isPresent();
+        return moving ? 100 : 250;
+    }
+
+    @Override
+    protected void paint(Ui ui) {
+        ui.panel(deckX, deckY, deckWidth, deckHeight, px(18));
         if (control == null) {
-            Theme.box(canvas, width / 2 - 130, height / 2 - 30, width / 2 + 130, height / 2 + 40, Theme.GRAPHITE);
-            String text = font.plainSubstrByWidth(message, 240);
-            canvas.text(font, text, (width - font.width(text)) / 2, height / 2 - 10, Theme.DANGER);
+            paintDenied(ui);
             return;
         }
-        ScreenState state = control.refresh();
-        Theme.box(canvas, deckX, deckY, deckX + deckWidth, deckY + DECK_HEIGHT, Theme.GRAPHITE);
-        int left = deckX + PAD;
-        int right = deckX + deckWidth - PAD;
+        ScreenState state = state();
+        Optional<ScreenPlayer> player = control.player();
+        int left = deckX + pad;
+        int right = deckX + deckWidth - pad;
 
-        canvas.text(font, font.plainSubstrByWidth(state.name(), deckWidth / 2), left, deckY + 10, Theme.TEXT);
-        StatusBadge.draw(canvas, font, control, right, deckY + 8);
+        int badgeWidth = StatusBadge.paint(ui, state, player, right, deckY + pad);
+        Font title = ui.font(18, true);
+        ui.text(state.name(), title, Ui.TEXT, left, deckY + pad - px(2), right - left - badgeWidth - px(16));
+        ui.text(infoLine(), ui.font(12.5, false), Ui.MUTED, left, deckY + pad + px(24), right - left - badgeWidth - px(16));
 
-        int timeY = deckY + 31;
+        Font time = ui.font(12.5, true);
+        int timeY = timeline.y() + (timeline.height() - ui.lineHeight(time)) / 2;
         if (control.isLive()) {
-            canvas.text(font, I18n.get("collins.ui.status.live"), left, timeY, Theme.DANGER);
+            paintLive(ui, left, timeline.y() + timeline.height() / 2);
         } else {
-            canvas.text(font, Timeline.formatTime(timeline.shownMs()), left, timeY, Theme.MUTED);
+            ui.text(Timeline.formatTime(timeline.shownMs()), time, Ui.MUTED, left, timeY, px(56));
             String total = state.timeline().hasKnownDuration() ? Timeline.formatTime(control.durationMs()) : "--:--";
-            canvas.text(font, total, right - font.width(total), timeY, Theme.MUTED);
+            ui.text(total, time, Ui.MUTED, right - ui.textWidth(time, total), timeY, px(56));
         }
-        canvas.fill(left, deckY + 95, right, deckY + 96, Theme.LINE);
-        control.player().filter(p -> p.phase() == ScreenPlayer.Phase.FAILED).ifPresent(p -> drawFailure(canvas, p));
+        ui.round(left, footerY - px(8), right - left, Math.max(1, px(1)), 0, Ui.DIVIDER);
+        player.filter(p -> p.phase() == ScreenPlayer.Phase.FAILED).ifPresent(p -> paintFailure(ui, p));
     }
 
-    /** The reason a screen cannot play, in a plate just above the deck where it has room to wrap. */
-    private void drawFailure(UiCanvas canvas, ScreenPlayer player) {
-        List<String> lines = TextWrap.lines(font, failureAdvice(player), deckWidth - PAD * 2 - 10, 3);
-        int plateHeight = 10 + lines.size() * 10;
-        int top = deckY - plateHeight - 6;
-        Theme.box(canvas, deckX, top, deckX + deckWidth, deckY - 6, Theme.GRAPHITE);
-        canvas.fill(deckX + PAD, top + 7, deckX + PAD + 4, top + 11, Theme.DANGER);
+    private void paintLive(Ui ui, int left, int centerY) {
+        Font font = ui.font(11.5, true);
+        String live = I18n.get("collins.ui.status.live");
+        int width = ui.textWidth(font, live) + px(14);
+        int height = px(20);
+        ui.round(left, centerY - height / 2.0, width, height, px(5), Ui.DANGER);
+        ui.centered(live, font, Color.WHITE, left, centerY - height / 2.0, width, height);
+    }
+
+    private void paintDenied(Ui ui) {
+        int left = deckX + px(22);
+        ui.text(I18n.get("collins.editor.title"), ui.font(17, true), Ui.TEXT, left, deckY + px(22), deckWidth - px(44));
+        Font font = ui.font(13.5, false);
+        List<String> lines = ui.wrap(message, font, deckWidth - px(44), 2);
         for (int i = 0; i < lines.size(); i++) {
-            canvas.text(font, lines.get(i), deckX + PAD + 10, top + 6 + i * 10, Theme.TEXT);
+            ui.text(lines.get(i), font, Ui.DANGER, left, deckY + px(54) + i * ui.lineHeight(font), deckWidth - px(44));
+        }
+    }
+
+    /** The reason a screen cannot play, on a plate just above the deck where it has room to wrap. */
+    private void paintFailure(Ui ui, ScreenPlayer player) {
+        Font font = ui.font(13, false);
+        int textLeft = deckX + pad + px(30);
+        List<String> lines = ui.wrap(failureAdvice(player), font, deckX + deckWidth - pad - textLeft, 3);
+        int line = ui.lineHeight(font);
+        int plateHeight = px(28) + lines.size() * line;
+        int top = deckY - plateHeight - px(10);
+        ui.panel(deckX, top, deckWidth, plateHeight, px(14));
+        ui.round(deckX + pad, top + px(14), px(18), px(18), px(9), Ui.DANGER_SOFT);
+        ui.centered("!", ui.font(12, true), Ui.DANGER, deckX + pad, top + px(14), px(18), px(18));
+        for (int i = 0; i < lines.size(); i++) {
+            ui.text(lines.get(i), font, Ui.TEXT, textLeft, top + px(14) + i * line, deckX + deckWidth - pad - textLeft);
         }
     }
 
     @Override
-    protected void drawOverlay(UiCanvas canvas, int mouseX, int mouseY) {
+    protected void paintOver(Ui ui) {
         if (control == null) {
             return;
         }
-        int left = deckX + PAD;
-        int room = deckWidth - PAD * 2 - (control.editing().isPersonal() ? 296 : 220);
         boolean fresh = System.currentTimeMillis() - messageAtMs < MESSAGE_MS && !message.isEmpty();
-        String line = fresh ? message : infoLine();
-        int color = fresh && messageIsError ? Theme.DANGER : Theme.MUTED;
-        canvas.text(font, font.plainSubstrByWidth(line, room), left, deckY + 129, color);
+        String line = fresh ? message : hintLine();
+        Color color = fresh ? (messageIsError ? Ui.DANGER : Ui.GOOD) : Ui.FAINT;
+        Font font = ui.font(12.5, fresh);
+        ui.text(line, font, color, deckX + pad, footerY + (px(36) - ui.lineHeight(font)) / 2.0, footerTextRoom);
     }
 
     private String infoLine() {
         Optional<ScreenPlayer> player = control.player();
+        String source = player.flatMap(ScreenPlayer::resolved).map(r -> platformName(r.platform())).orElse("");
+        int height = player.map(ScreenPlayer::videoHeight).orElse(0);
+        String mode = I18n.get("collins.ui.mode." + state().mode().name().toLowerCase(Locale.ROOT));
+        if (source.isEmpty()) {
+            return mode;
+        }
+        return height > 0 ? source + " · " + height + "p · " + mode : source + " · " + mode;
+    }
+
+    private String hintLine() {
         if (!control.allows(ActionKind.SET_MEDIA) && !control.allows(ActionKind.PLAY)) {
             return I18n.get("collins.ui.read_only");
         }
-        String source = player.flatMap(ScreenPlayer::resolved).map(r -> platformName(r.platform())).orElse("");
-        int height = player.map(ScreenPlayer::videoHeight).orElse(0);
-        if (source.isEmpty()) {
-            return I18n.get("collins.ui.shortcuts");
-        }
-        return height > 0 ? source + " · " + height + "p" : source;
+        return I18n.get("collins.ui.shortcuts");
     }
 
     /** The failure in words a player can act on; the raw error only where nothing better is known. */
@@ -334,6 +427,7 @@ public final class EditorScreen extends BoothScreen {
     /** Successful actions speak for themselves on the screen; only refusals are shown. */
     private void onResult(ScreenEditing.Result result) {
         if (result.code() == ResultCode.OK) {
+            repaint();
             return;
         }
         String key = result.messageKey().isEmpty()
@@ -345,6 +439,7 @@ public final class EditorScreen extends BoothScreen {
         message = text;
         messageIsError = error;
         messageAtMs = System.currentTimeMillis();
+        repaint();
     }
 
     private void invite() {

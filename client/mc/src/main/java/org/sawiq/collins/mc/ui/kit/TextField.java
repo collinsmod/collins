@@ -1,9 +1,11 @@
 package org.sawiq.collins.mc.ui.kit;
 
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Shape;
+import java.awt.geom.RoundRectangle2D;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
-import org.sawiq.collins.mc.compat.UiCanvas;
 
 /**
  * Single-line text input for links and addresses: caret, select-all, clipboard. Enter submits.
@@ -19,6 +21,9 @@ public final class TextField extends Widget {
     private int caret;
     private boolean allSelected;
     private int scroll;
+    /** Measurements from the last paint, for placing the caret on a click. */
+    private FontMetrics metrics;
+    private int padding;
 
     public TextField(String placeholder, int maxLength, Consumer<String> onSubmit) {
         this.placeholder = placeholder;
@@ -43,31 +48,40 @@ public final class TextField extends Widget {
     }
 
     @Override
-    public void draw(UiCanvas canvas, Font font, int mouseX, int mouseY, boolean focused) {
-        Theme.box(canvas, x, y, x + width, y + height, Theme.SUNKEN);
-        Theme.frame(canvas, x, y, x + width, y + height, focused ? Theme.ACCENT : contains(mouseX, mouseY) ? Theme.LINE : Theme.RAISED);
-        int inner = width - 10;
-        int textY = y + (height - 8) / 2;
+    public void paint(Ui ui, boolean hovered, boolean focused) {
+        double radius = ui.px(8);
+        ui.round(x, y, width, height, radius, Ui.FIELD);
+        var rim = focused ? Ui.ACCENT : hovered && enabled ? Ui.SURFACE_PRESSED : Ui.SURFACE_HOVER;
+        ui.outline(x, y, width, height, radius, rim, Math.max(1, ui.px(focused ? 1.6 : 1)));
+        Font font = ui.font(13.5, false);
+        metrics = ui.metrics(font);
+        padding = ui.px(12);
+        int inner = width - padding * 2;
+        double textTop = y + (height - metrics.getHeight()) / 2.0;
         if (text.isEmpty()) {
-            canvas.text(font, font.plainSubstrByWidth(placeholder, inner), x + 5, textY, Theme.FAINT);
+            ui.text(placeholder, font, Ui.FAINT, x + padding, textTop, inner);
         }
-        keepCaretVisible(font, inner);
-        canvas.clip(x + 4, y + 1, x + width - 4, y + height - 1);
+        keepCaretVisible(inner);
+        Shape clip = ui.graphics().getClip();
+        ui.graphics().clip(new RoundRectangle2D.Double(x + padding / 2.0, y, width - padding, height, 0, 0));
         String visible = text.substring(scroll);
         if (allSelected && !text.isEmpty()) {
-            canvas.fill(x + 5, textY - 1, x + 5 + Math.min(inner, font.width(visible)), textY + 9, Theme.ACCENT_TINT);
+            ui.round(x + padding - ui.px(2), textTop, Math.min(inner, metrics.stringWidth(visible)) + ui.px(4),
+                    metrics.getHeight(), ui.px(3), Ui.ACCENT_SOFT);
         }
-        canvas.text(font, visible, x + 5, textY, enabled ? Theme.TEXT : Theme.FAINT);
+        ui.graphics().setFont(font);
+        ui.graphics().setColor(enabled ? Ui.TEXT : Ui.FAINT);
+        ui.graphics().drawString(visible, (float) (x + padding), (float) (textTop + metrics.getAscent()));
         if (focused && (System.currentTimeMillis() / 530) % 2 == 0) {
-            int caretX = x + 5 + font.width(text.substring(scroll, caret));
-            canvas.fill(caretX, textY - 1, caretX + 1, textY + 9, Theme.ACCENT);
+            double caretX = x + padding + metrics.stringWidth(text.substring(scroll, caret));
+            ui.round(caretX, textTop + ui.px(1), Math.max(1, ui.px(1.5)), metrics.getHeight() - ui.px(2), 0, Ui.ACCENT);
         }
-        canvas.unclip();
+        ui.graphics().setClip(clip);
     }
 
-    private void keepCaretVisible(Font font, int inner) {
+    private void keepCaretVisible(int inner) {
         scroll = Math.min(scroll, caret);
-        while (scroll < caret && font.width(text.substring(scroll, caret)) > inner) {
+        while (scroll < caret && metrics.stringWidth(text.substring(scroll, caret)) > inner) {
             scroll++;
         }
     }
@@ -77,10 +91,10 @@ public final class TextField extends Widget {
         if (!enabled) {
             return false;
         }
-        Font font = Minecraft.getInstance().font;
         allSelected = false;
         caret = scroll;
-        while (caret < text.length() && x + 5 + font.width(text.substring(scroll, caret + 1)) <= mouseX) {
+        while (metrics != null && caret < text.length()
+                && x + padding + metrics.stringWidth(text.substring(scroll, caret + 1)) <= mouseX) {
             caret++;
         }
         return true;

@@ -1,10 +1,12 @@
 package org.sawiq.collins.mc.ui;
 
+import java.awt.Color;
+import java.awt.Font;
 import java.net.URI;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
@@ -15,7 +17,8 @@ import org.sawiq.collins.mc.compat.UiCanvas;
 import org.sawiq.collins.mc.playback.ScreenPlayer;
 import org.sawiq.collins.mc.ui.kit.BoothScreen;
 import org.sawiq.collins.mc.ui.kit.Button;
-import org.sawiq.collins.mc.ui.kit.Theme;
+import org.sawiq.collins.mc.ui.kit.Icon;
+import org.sawiq.collins.mc.ui.kit.Ui;
 import org.sawiq.collins.mc.ui.kit.Widget;
 import org.sawiq.collins.protocol.model.ScreenState;
 
@@ -25,15 +28,16 @@ import org.sawiq.collins.protocol.model.ScreenState;
  */
 public final class ScreensScreen extends BoothScreen {
 
-    private static final int WIDTH = 380;
-    private static final int ROW = 26;
-
     private record Entry(ScreenPlayer player, double distance) {
     }
 
     private List<Entry> entries = List.of();
     private int left;
     private int top;
+    private int boxWidth;
+    private int boxHeight;
+    private int rowHeight;
+    private int listTop;
     private int visibleRows;
     private int scroll;
 
@@ -44,17 +48,28 @@ public final class ScreensScreen extends BoothScreen {
     @Override
     protected void layout() {
         entries = collect();
-        visibleRows = Math.max(1, Math.min(entries.size(), (height - 90) / ROW));
-        left = (width - WIDTH) / 2;
-        top = Math.max(8, (height - (visibleRows * ROW + 70)) / 2);
+        boxWidth = Math.min(windowWidth - px(32), px(640));
+        rowHeight = px(64);
+        int room = windowHeight - px(200);
+        visibleRows = Math.max(1, Math.min(Math.max(1, entries.size()), room / rowHeight));
+        boxHeight = px(80) + visibleRows * rowHeight + px(72);
+        left = (windowWidth - boxWidth) / 2;
+        top = Math.max(px(12), (windowHeight - boxHeight) / 2);
+        listTop = top + px(76);
+        surface(left - px(30), top - px(30), boxWidth + px(60), boxHeight + px(60));
         scroll = Math.clamp(scroll, 0, Math.max(0, entries.size() - visibleRows));
+        int pad = px(18);
         for (int i = 0; i < visibleRows && scroll + i < entries.size(); i++) {
-            add(new Row(entries.get(scroll + i))).at(left + 8, top + 34 + i * ROW, WIDTH - 16, ROW - 2);
+            add(new Row(entries.get(scroll + i))).at(left + pad, listTop + i * rowHeight, boxWidth - pad * 2 - px(8), rowHeight - px(6));
         }
-        add(new Button(I18n.get("collins.ui.settings"), Button.Style.GHOST, () -> GuiAccess.setScreen(new SettingsScreen(this))))
-                .at(left + 8, top + 38 + visibleRows * ROW, 80, Theme.CONTROL);
-        add(new Button(I18n.get("gui.done"), Button.Style.PRIMARY, this::onClose))
-                .at(left + WIDTH - 88, top + 38 + visibleRows * ROW, 80, Theme.CONTROL);
+        int buttonY = top + boxHeight - px(22) - px(40);
+        add(new Button(() -> I18n.get("collins.ui.settings"), () -> Icon.SETTINGS, Button.Style.SECONDARY,
+                () -> GuiAccess.setScreen(new SettingsScreen(this))))
+                .at(left + px(22), buttonY, px(150), px(40));
+        add(new Button(() -> I18n.get("gui.done"), () -> null, Button.Style.PRIMARY, this::onClose))
+                .at(left + boxWidth - px(22) - px(130), buttonY, px(130), px(40));
+        add(Button.icon(Icon.CLOSE, Button.Style.GHOST, this::onClose))
+                .at(left + boxWidth - px(18) - px(36), top + px(18), px(36), px(36));
     }
 
     private static List<Entry> collect() {
@@ -75,27 +90,36 @@ public final class ScreensScreen extends BoothScreen {
     }
 
     @Override
-    protected void drawBackdrop(UiCanvas canvas) {
-        canvas.fill(0, 0, width, height, 0xA0050608);
+    protected void drawUnder(UiCanvas canvas) {
+        canvas.fill(0, 0, width, height, 0x99050608);
     }
 
     @Override
-    protected void drawPanels(UiCanvas canvas, int mouseX, int mouseY) {
-        int bottom = top + 38 + visibleRows * ROW + Theme.CONTROL + 10;
-        Theme.box(canvas, left, top, left + WIDTH, bottom, Theme.GRAPHITE);
-        canvas.text(font, I18n.get("collins.ui.screens"), left + 12, top + 12, Theme.TEXT);
+    protected long repaintIntervalMs() {
+        return 500;
+    }
+
+    @Override
+    protected void paint(Ui ui) {
+        ui.panel(left, top, boxWidth, boxHeight, px(18));
+        int pad = px(22);
+        ui.round(left + pad, top + px(22), px(30), px(30), px(9), Ui.ACCENT_SOFT);
+        Icon.LIST.paint(ui, left + pad + px(5), top + px(27), px(20), Ui.ACCENT_HOVER);
+        Font title = ui.font(18, true);
+        String heading = I18n.get("collins.ui.screens");
+        ui.text(heading, title, Ui.TEXT, left + pad + px(42), top + px(24), boxWidth / 2);
         String count = I18n.get("collins.ui.screens_count", entries.size());
-        canvas.text(font, count, left + WIDTH - 12 - font.width(count), top + 12, Theme.MUTED);
-        canvas.fill(left + 12, top + 26, left + WIDTH - 12, top + 27, Theme.LINE);
+        ui.text(count, ui.font(13, false), Ui.MUTED, left + pad + px(52) + ui.textWidth(title, heading), top + px(28), boxWidth / 3);
         if (entries.isEmpty()) {
-            String none = I18n.get("collins.ui.screens_none");
-            canvas.text(font, none, left + (WIDTH - font.width(none)) / 2, top + 42, Theme.MUTED);
+            Font font = ui.font(14, false);
+            ui.centered(I18n.get("collins.ui.screens_none"), font, Ui.MUTED, left + pad, listTop, boxWidth - pad * 2, rowHeight);
         } else if (entries.size() > visibleRows) {
-            int trackTop = top + 34;
-            int trackHeight = visibleRows * ROW - 2;
-            int thumb = Math.max(10, trackHeight * visibleRows / entries.size());
-            int thumbTop = trackTop + (trackHeight - thumb) * scroll / (entries.size() - visibleRows);
-            canvas.fill(left + WIDTH - 5, thumbTop, left + WIDTH - 3, thumbTop + thumb, Theme.LINE);
+            int trackHeight = visibleRows * rowHeight - px(6);
+            int thumb = Math.max(px(24), trackHeight * visibleRows / entries.size());
+            int thumbTop = listTop + (trackHeight - thumb) * scroll / (entries.size() - visibleRows);
+            int barX = left + boxWidth - px(18) - px(4);
+            ui.round(barX, listTop, px(4), trackHeight, px(2), Ui.SURFACE);
+            ui.round(barX, thumbTop, px(4), thumb, px(2), Ui.SURFACE_PRESSED);
         }
     }
 
@@ -109,7 +133,7 @@ public final class ScreensScreen extends BoothScreen {
         return true;
     }
 
-    /** One screen: name and source on the left, distance and state on the right. */
+    /** One screen: name and source on the left, distance and state on the right. The whole row opens the editor. */
     private final class Row extends Widget {
         private final Entry entry;
 
@@ -118,45 +142,44 @@ public final class ScreensScreen extends BoothScreen {
         }
 
         @Override
-        public void draw(UiCanvas canvas, Font font, int mouseX, int mouseY, boolean focused) {
-            boolean hover = contains(mouseX, mouseY);
-            Theme.box(canvas, x, y, x + width, y + height, hover ? Theme.RAISED_HOVER : Theme.RAISED);
+        public void paint(Ui ui, boolean hovered, boolean focused) {
+            ui.round(x, y, width, height, ui.px(12), hovered ? Ui.SURFACE_HOVER : Ui.SURFACE);
             ScreenState screen = entry.player().screen();
-            canvas.text(font, font.plainSubstrByWidth(screen.name(), width / 2), x + 8, y + 4, Theme.TEXT);
-            canvas.text(font, font.plainSubstrByWidth(source(screen), width - 120), x + 8, y + 14, Theme.FAINT);
+            String key = StatusBadge.key(screen, Optional.of(entry.player()));
+            Color color = StatusBadge.color(key);
+            int box = height - ui.px(20);
+            ui.round(x + ui.px(10), y + ui.px(10), box, box, ui.px(9),
+                    new Color(color.getRed(), color.getGreen(), color.getBlue(), 40));
+            Icon icon = key.equals("playing") ? Icon.PLAY : key.equals("paused") ? Icon.PAUSE : Icon.FIT;
+            int iconSize = box * 11 / 20;
+            icon.paint(ui, x + ui.px(10) + (box - iconSize) / 2.0, y + ui.px(10) + (box - iconSize) / 2.0, iconSize, color);
+
+            int textLeft = x + ui.px(10) + box + ui.px(14);
+            Font name = ui.font(14.5, true);
+            Font small = ui.font(12.5, false);
             String distance = I18n.get("collins.ui.blocks", Math.round(entry.distance()));
-            canvas.text(font, distance, x + width - 8 - font.width(distance), y + 4, Theme.MUTED);
-            String state = I18n.get("collins.ui.status." + stateKey());
-            int stateX = x + width - 8 - font.width(state);
-            canvas.text(font, state, stateX, y + 14, Theme.MUTED);
-            canvas.fill(stateX - 6, y + 16, stateX - 2, y + 20, stateColor());
+            int distanceWidth = ui.textWidth(small, distance);
+            int nameRoom = x + width - ui.px(16) - textLeft - distanceWidth - ui.px(12);
+            int lines = ui.lineHeight(name) + ui.lineHeight(small);
+            double textTop = y + (height - lines) / 2.0;
+            ui.text(screen.name(), name, Ui.TEXT, textLeft, textTop, nameRoom);
+            ui.text(source(screen), small, Ui.MUTED, textLeft, textTop + ui.lineHeight(name), nameRoom);
+            ui.text(distance, small, Ui.MUTED, x + width - ui.px(16) - distanceWidth, textTop, distanceWidth + 1);
+            String state = I18n.get("collins.ui.status." + key);
+            int stateWidth = ui.textWidth(small, state);
+            ui.text(state, small, color, x + width - ui.px(16) - stateWidth, textTop + ui.lineHeight(name), stateWidth + 1);
         }
 
         private String source(ScreenState screen) {
             if (!screen.media().isPresent()) {
                 return "—";
             }
-            String host = URI.create(screen.media().url()).getHost();
-            return host == null ? screen.media().url() : host.replaceFirst("^www\\.", "");
-        }
-
-        private String stateKey() {
-            ScreenPlayer player = entry.player();
-            if (!player.screen().media().isPresent()) {
-                return "idle";
+            try {
+                String host = URI.create(screen.media().url()).getHost();
+                return host == null ? screen.media().url() : host.replaceFirst("^www\\.", "");
+            } catch (IllegalArgumentException notAUri) {
+                return screen.media().url();
             }
-            if (player.phase() == ScreenPlayer.Phase.FAILED) {
-                return "failed";
-            }
-            return player.screen().timeline().paused() ? "paused" : "playing";
-        }
-
-        private int stateColor() {
-            return switch (stateKey()) {
-                case "failed" -> Theme.DANGER;
-                case "playing" -> Theme.GOOD;
-                default -> Theme.FAINT;
-            };
         }
 
         @Override
