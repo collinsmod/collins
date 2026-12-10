@@ -25,9 +25,13 @@ final class ForgeServerSide {
         ForgeServerEvents.register(SIDE, version);
     }
 
+    static boolean admit(ServerPlayer player) {
+        return player != null && SIDE.admit(player);
+    }
+
     static void onPacket(ServerPlayer player, byte[] packet) {
         if (player != null) {
-            SIDE.onPacket(player, packet);
+            SIDE.onAdmittedPacket(player, packet);
         }
     }
 }

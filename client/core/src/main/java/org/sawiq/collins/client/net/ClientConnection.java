@@ -65,6 +65,8 @@ public final class ClientConnection {
     private final PacketSender sender;
     private final LongSupplier clock;
     private final ClientScreens screens = new ClientScreens();
+    private static final System.Logger LOG = System.getLogger("Collins");
+
     private final ClockSync clockSync = new ClockSync();
     private final List<Events> events = new CopyOnWriteArrayList<>();
     private final Map<Integer, CompletableFuture<ClientboundPackets.EditorOpened>> pendingEditors = new ConcurrentHashMap<>();
@@ -133,7 +135,12 @@ public final class ClientConnection {
         } catch (ProtocolException e) {
             return;
         }
-        decoded.ifPresent(this::handle);
+        try {
+            decoded.ifPresent(this::handle);
+        } catch (RuntimeException e) {
+            // Runs on the game thread: a packet the client cannot make sense of is dropped, not fatal.
+            LOG.log(System.Logger.Level.WARNING, "Dropped a Collins packet that could not be handled", e);
+        }
     }
 
     private void handle(Packet packet) {

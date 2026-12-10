@@ -149,7 +149,12 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
         double pixelsPerBlockAtOne = viewer.windowHeight() / (2 * Math.tan(Math.toRadians(viewer.fovDegrees()) / 2));
         for (ScreenPlayer player : players.values()) {
             double distance = Math.max(1, distanceTo(player.geometry(), viewer));
-            player.tick(activity.getOrDefault(player, ScreenPlayer.Activity.OFF), pixelsPerBlockAtOne / distance);
+            try {
+                player.tick(activity.getOrDefault(player, ScreenPlayer.Activity.OFF), pixelsPerBlockAtOne / distance);
+            } catch (RuntimeException e) {
+                // One broken screen must not take the game down with it; it shows as failed and retries later.
+                player.failOnError(e);
+            }
         }
         for (ScreenPlayer player : players.values()) {
             if (!following.containsKey(player)) {
@@ -207,10 +212,14 @@ public final class PlaybackManager implements ScreenListener, AutoCloseable {
                 continue;
             }
             ScreenPlayer source = following.getOrDefault(player, player);
-            if (uploaded.add(source)) {
-                source.uploadFrame();
+            try {
+                if (uploaded.add(source)) {
+                    source.uploadFrame();
+                }
+                drawScreen(canvas, player, source, cameraX, cameraY, cameraZ);
+            } catch (RuntimeException e) {
+                source.failOnError(e);
             }
-            drawScreen(canvas, player, source, cameraX, cameraY, cameraZ);
         }
         uploaded.clear();
     }

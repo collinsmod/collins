@@ -59,7 +59,10 @@ public final class CollinsForge {
         buffer.readBytes(data);
         if (context.isServerSide()) {
             var player = context.getSender();
-            context.enqueueWork(() -> ForgeServerSide.onPacket(player, data));
+            // Checked here on the network thread, so a flood never fills the server's task queue.
+            if (ForgeServerSide.admit(player)) {
+                context.enqueueWork(() -> ForgeServerSide.onPacket(player, data));
+            }
         } else {
             context.enqueueWork(() -> clientSink.accept(data));
         }

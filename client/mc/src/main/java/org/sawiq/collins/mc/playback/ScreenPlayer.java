@@ -461,6 +461,14 @@ public final class ScreenPlayer implements AutoCloseable {
         playback.place(at[0], at[1], at[2], gain, screen.settings().hearRadius(), (float) pitch, occlusion);
     }
 
+    /** Turns an unexpected exception into an ordinary failure of this screen, logged once with its trace. */
+    public void failOnError(RuntimeException e) {
+        if (phase != Phase.FAILED) {
+            CollinsClient.LOG.error("Screen \"{}\" hit an internal error", screen.name(), e);
+            fail("Internal error: " + e.getClass().getSimpleName());
+        }
+    }
+
     private void fail(String message) {
         stopMedia();
         texture.close();

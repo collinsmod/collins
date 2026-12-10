@@ -106,9 +106,22 @@ public final class ModServerSide {
     }
 
     public void onPacket(ServerPlayer player, byte[] packet) {
+        if (admit(player)) {
+            onAdmittedPacket(player, packet);
+        }
+    }
+
+    /** The flood check alone, for loaders that queue packets onto the server thread themselves. Thread-safe. */
+    public boolean admit(ServerPlayer player) {
         CollinsServerRuntime current = runtime;
-        speakers.add(player.getUUID());
+        return current != null && current.network().admit(player.getUUID());
+    }
+
+    /** A packet that already passed {@link #admit}. Server thread. */
+    public void onAdmittedPacket(ServerPlayer player, byte[] packet) {
+        CollinsServerRuntime current = runtime;
         if (current != null) {
+            speakers.add(player.getUUID());
             current.network().onPacket(handleFor(player), packet);
         }
     }

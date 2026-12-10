@@ -216,4 +216,19 @@ class ServerNetworkTest {
 
         assertFalse(screens.find(screen.id()).orElseThrow().timeline().hasKnownDuration());
     }
+
+    @Test
+    void floodsAreDroppedBeforeAnyWorkAndTheBudgetRefills() {
+        FakePlayer spammer = TestActors.player();
+        int admitted = 0;
+        for (int i = 0; i < 1_000; i++) {
+            if (network.admit(spammer.id())) {
+                admitted++;
+            }
+        }
+        assertEquals(200, admitted);
+
+        now.addAndGet(10_000);
+        assertTrue(network.admit(spammer.id()));
+    }
 }

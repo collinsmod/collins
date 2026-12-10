@@ -74,7 +74,7 @@ public final class CollinsPaperPlugin extends JavaPlugin implements Listener, Pl
 
     @Override
     public void onPluginMessageReceived(String channel, Player player, byte[] message) {
-        if (!ProtocolVersion.CHANNEL.equals(channel) || runtime == null) {
+        if (!ProtocolVersion.CHANNEL.equals(channel) || runtime == null || !runtime.network().admit(player.getUniqueId())) {
             return;
         }
         byte[] copy = message.clone();

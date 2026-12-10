@@ -48,6 +48,10 @@ public final class ServerNetwork implements ScreenEventListener, ShareDesk {
     private final String serverVersion;
     private final ServerLog log;
     private final Map<UUID, PlayerSession> sessions = new ConcurrentHashMap<>();
+    /** Raw packet budget per player, checked on the network thread before any work is scheduled. */
+    private final Map<UUID, RateLimiter> inbound = new ConcurrentHashMap<>();
+    /** A client sends a handful of packets a second at most; this leaves room for bursts like playlist edits. */
+    private static final int INBOUND_PER_TEN_SECONDS = 200;
 
     public ServerNetwork(ScreenService screens, ShareService shares, LongSupplier clock, String serverVersion, ServerLog log) {
         this.screens = screens;
@@ -64,6 +68,18 @@ public final class ServerNetwork implements ScreenEventListener, ShareDesk {
 
     public void onQuit(UUID playerId) {
         sessions.remove(playerId);
+        inbound.remove(playerId);
+    }
+
+    /**
+     * Whether a raw packet from this player should be handled at all. Thread-safe and cheap, so platforms call
+     * it on the network thread and drop floods before they cost the server thread anything.
+     */
+    public boolean admit(UUID playerId) {
+        RateLimiter limiter = inbound.computeIfAbsent(playerId, id -> new RateLimiter(INBOUND_PER_TEN_SECONDS, clock.getAsLong()));
+        synchronized (limiter) {
+            return limiter.tryAcquire(clock.getAsLong());
+        }
     }
 
     /** Call after a respawn or teleport into another dimension. */
@@ -79,7 +95,20 @@ public final class ServerNetwork implements ScreenEventListener, ShareDesk {
         return session != null && session.isReady();
     }
 
+    /** Handles one packet; nothing a client sends can throw out of here into the server loop. */
     public void onPacket(PlayerHandle player, byte[] bytes) {
+        try {
+            handlePacket(player, bytes);
+        } catch (RuntimeException e) {
+            log.warn("Dropped a Collins packet from " + player.name() + " that could not be handled: " + e);
+            PlayerSession session = sessions.get(player.id());
+            if (session != null) {
+                session.recordMalformed();
+            }
+        }
+    }
+
+    private void handlePacket(PlayerHandle player, byte[] bytes) {
         PlayerSession session = sessions.computeIfAbsent(player.id(),
                 id -> new PlayerSession(player, screens.rules().actionsPerTenSeconds(), clock.getAsLong()));
         if (session.isMuted()) {
