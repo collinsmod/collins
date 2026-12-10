@@ -95,6 +95,17 @@ class ScreenServiceTest {
     }
 
     @Test
+    void serversNeverAcceptLocalFiles() {
+        Screen screen = createScreen();
+
+        ActionOutcome outcome = service.apply(admin, screen.id(), ScreenService.ANY_REVISION,
+                new ScreenAction.SetMedia(MediaRef.of("file:///C:/Users/me/film.mp4")));
+
+        assertEquals(ResultCode.INVALID, outcome.code());
+        assertEquals("collins.error.url.scheme_not_allowed", outcome.messageKey());
+    }
+
+    @Test
     void domainAllowlistIsEnforced() {
         service.updateRules(new ServerRules(false, List.of("youtube.com"), 32, 8, 0, 48, 30));
         Screen screen = createScreen();

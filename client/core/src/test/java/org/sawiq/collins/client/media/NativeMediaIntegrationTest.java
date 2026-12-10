@@ -137,6 +137,28 @@ class NativeMediaIntegrationTest {
     }
 
     @Test
+    void localFilesOpenOnlyWhenAllowed(@TempDir Path cache) throws Exception {
+        loadNatives(cache);
+        Path clip = Path.of(System.getProperty("java.io.tmpdir"), "collins-test-clip.webm");
+        MediaDescriptor.Track file = MediaDescriptor.Track.of("file:" + clip.toAbsolutePath());
+        MediaDescriptor.NetworkSettings network = MediaDescriptor.NetworkSettings.DIRECT;
+        assertEquals(MediaSession.State.FAILED, settle(new MediaDescriptor(file, null, 0,
+                MediaDescriptor.HardwareDecode.NEVER, true, network, null)));
+        assertEquals(MediaSession.State.READY, settle(new MediaDescriptor(file, null, 0,
+                MediaDescriptor.HardwareDecode.NEVER, true, network.withFiles(), null)));
+    }
+
+    private static MediaSession.State settle(MediaDescriptor descriptor) throws Exception {
+        try (MediaSession session = MediaSession.open(descriptor)) {
+            long deadline = System.currentTimeMillis() + 10_000;
+            while (session.state() == MediaSession.State.OPENING && System.currentTimeMillis() < deadline) {
+                Thread.sleep(5);
+            }
+            return session.state();
+        }
+    }
+
+    @Test
     void resolverHttpGoesThroughTheNativeStack(@TempDir Path cache) throws Exception {
         loadNatives(cache);
         NativeHttpFetcher http = new NativeHttpFetcher(new MediaDescriptor.NetworkSettings("", true, true));

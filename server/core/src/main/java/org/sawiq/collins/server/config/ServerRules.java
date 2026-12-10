@@ -15,6 +15,8 @@ import org.sawiq.collins.domain.screen.ScreenBounds;
  * @param maxVideoHeight         server-wide quality cap sent to clients, {@code 0} for none
  * @param editorReachBlocks      how far a player may stand from a screen to open its editor
  * @param actionsPerTenSeconds   per-player rate limit for editor actions
+ * @param allowLocalFiles        accept {@code file:} links; only for a player's personal screens, never read from a
+ *                               server config
  */
 public record ServerRules(
         boolean allowPlainHttp,
@@ -23,9 +25,16 @@ public record ServerRules(
         int maxScreensPerPlayer,
         int maxVideoHeight,
         int editorReachBlocks,
-        int actionsPerTenSeconds) {
+        int actionsPerTenSeconds,
+        boolean allowLocalFiles) {
 
     public static final ServerRules DEFAULTS = new ServerRules(false, List.of(), 32, 8, 0, 48, 30);
+
+    public ServerRules(boolean allowPlainHttp, List<String> domainAllowlist, int maxScreenSideBlocks,
+                       int maxScreensPerPlayer, int maxVideoHeight, int editorReachBlocks, int actionsPerTenSeconds) {
+        this(allowPlainHttp, domainAllowlist, maxScreenSideBlocks, maxScreensPerPlayer, maxVideoHeight, editorReachBlocks,
+                actionsPerTenSeconds, false);
+    }
 
     public ServerRules {
         domainAllowlist = domainAllowlist.stream()
@@ -40,7 +49,7 @@ public record ServerRules(
     }
 
     public MediaUrlPolicy urlPolicy() {
-        return new MediaUrlPolicy(allowPlainHttp);
+        return new MediaUrlPolicy(allowPlainHttp, allowLocalFiles);
     }
 
     public boolean isHostAllowed(String host) {

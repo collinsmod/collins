@@ -30,8 +30,12 @@ import org.sawiq.collins.server.storage.JsonScreenRepository;
  */
 public final class LocalScreens implements AutoCloseable {
 
-    /** Personal screens may be larger and more numerous than server defaults; there is nobody to protect. */
-    private static final ServerRules RULES = new ServerRules(false, List.of(), ScreenBounds.MAX_SIDE_BLOCKS, 32, 0, 512, 1000);
+    /**
+     * Personal screens may be larger and more numerous than server defaults; there is nobody to protect. They may
+     * also show files from this computer, since nobody else ever sees them.
+     */
+    private static final ServerRules RULES =
+            new ServerRules(false, List.of(), ScreenBounds.MAX_SIDE_BLOCKS, 32, 0, 512, 1000, true);
 
     private final ScreenService service = new ScreenService(RULES, System::currentTimeMillis);
     private final CoalescingSaver saver;

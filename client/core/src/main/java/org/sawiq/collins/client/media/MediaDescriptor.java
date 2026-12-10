@@ -50,9 +50,18 @@ public record MediaDescriptor(Track video, Track audio, long startUs, HardwareDe
      * @param proxy          {@code socks5://host:port}, {@code http://host:port} or empty
      * @param allowPlainHttp only when the server explicitly allows http media
      * @param allowPrivate   LAN addresses; only for a player's own personal screens, never for server URLs
+     * @param allowFiles     {@code file:} inputs; only for a file the player picked for a personal screen
      */
-    public record NetworkSettings(String proxy, boolean allowPlainHttp, boolean allowPrivate) {
+    public record NetworkSettings(String proxy, boolean allowPlainHttp, boolean allowPrivate, boolean allowFiles) {
         public static final NetworkSettings DIRECT = new NetworkSettings("", false, false);
+
+        public NetworkSettings(String proxy, boolean allowPlainHttp, boolean allowPrivate) {
+            this(proxy, allowPlainHttp, allowPrivate, false);
+        }
+
+        public NetworkSettings withFiles() {
+            return new NetworkSettings(proxy, allowPlainHttp, allowPrivate, true);
+        }
     }
 
     public MediaDescriptor {
@@ -85,6 +94,7 @@ public record MediaDescriptor(Track video, Track audio, long startUs, HardwareDe
         net.addProperty("allowPlainHttp", network.allowPlainHttp());
         net.addProperty("allowPrivate", network.allowPrivate());
         json.add("net", net);
+        json.addProperty("allowFiles", network.allowFiles());
         if (rgbaBox != null) {
             JsonObject rgba = new JsonObject();
             rgba.addProperty("maxWidth", rgbaBox.maxWidth());

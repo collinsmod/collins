@@ -59,6 +59,18 @@ class MediaUrlPolicyTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"file:///C:/Videos/film.mp4", "file:///home/me/Видео/a%20b.mkv"})
+    void personalScreensAcceptLocalFiles(String url) {
+        assertEquals(new Accepted(url, ""), new MediaUrlPolicy(false, true).check(url));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"file://nas/share/film.mp4", "file:film.mp4", "file:///C:/a.mp4?x=1", "file:///C:/a.mp4#t"})
+    void localFilesMustBePlainPathsOnThisComputer(String url) {
+        assertEquals(new Rejected(Reason.MALFORMED), new MediaUrlPolicy(false, true).check(url));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"https://user:pass@example.com/a.mp4"})
     void rejectsEmbeddedCredentials(String url) {
         assertEquals(new Rejected(Reason.CREDENTIALS_NOT_ALLOWED), policy.check(url));

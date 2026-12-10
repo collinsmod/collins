@@ -40,6 +40,12 @@ public interface PlayerContext {
     /** How much the world blocks sound between two points, 0 (clear) to 1. */
     double occlusion(double[] from, double[] to);
 
+    /**
+     * Whether {@code screen} is one of the player's personal screens showing exactly this file, checked against
+     * the local store rather than anything a server sent.
+     */
+    boolean mayOpenLocalFile(org.sawiq.collins.protocol.model.ScreenState screen);
+
     /** Called once per media when its duration becomes known and the server does not know it yet. */
     void reportDuration(ScreenId screen, String mediaUrl, long durationMs);
 }

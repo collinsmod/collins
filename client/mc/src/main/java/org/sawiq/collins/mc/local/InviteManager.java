@@ -13,6 +13,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import org.sawiq.collins.client.invite.Invite;
 import org.sawiq.collins.client.invite.InviteCodec;
+import org.sawiq.collins.client.resolve.LocalFiles;
 import org.sawiq.collins.domain.media.MediaRef;
 import org.sawiq.collins.domain.media.MediaUrlPolicy;
 import org.sawiq.collins.domain.screen.Screen;
@@ -70,6 +71,9 @@ public final class InviteManager {
         }
         if (!screen.media().isPresent()) {
             return Component.translatable("collins.error.no_media");
+        }
+        if (LocalFiles.isFileUrl(screen.media().url())) {
+            return Component.translatable("collins.invite.local_file");
         }
         long now = System.currentTimeMillis();
         Invite invite = new Invite(ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE), screen.media().url(),

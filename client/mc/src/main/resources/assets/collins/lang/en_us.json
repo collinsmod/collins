@@ -121,5 +121,20 @@
   "collins.problem.unreachable": "Can't reach the video host. Check the link and your connection.",
   "key.categories.collins": "Collins",
   "key.category.collins.collins": "Collins",
-  "key.collins.screens": "Screen list"
+  "key.collins.screens": "Screen list",
+  "collins.editor.url_or_file_hint": "Video link or path to a file",
+  "collins.files.title": "Video from this computer",
+  "collins.files.place.videos": "Videos",
+  "collins.files.place.downloads": "Downloads",
+  "collins.files.place.desktop": "Desktop",
+  "collins.files.place.home": "Home",
+  "collins.files.place.drives": "Drives",
+  "collins.files.private": "Only you see files from your computer.",
+  "collins.files.empty": "No folders or videos here.",
+  "collins.files.unreadable": "This folder cannot be opened.",
+  "collins.files.mb": "%s MB",
+  "collins.files.gb": "%s GB",
+  "collins.source.file": "File",
+  "collins.source.direct": "Direct link",
+  "collins.invite.local_file": "A file from your computer cannot be shared: other players do not have it. Upload the video and use a link."
 }

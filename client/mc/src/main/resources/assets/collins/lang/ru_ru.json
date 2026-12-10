@@ -121,5 +121,20 @@
   "collins.problem.unreachable": "Не удаётся связаться с сайтом видео. Проверьте ссылку и соединение.",
   "key.categories.collins": "Collins",
   "key.category.collins.collins": "Collins",
-  "key.collins.screens": "Список экранов"
+  "key.collins.screens": "Список экранов",
+  "collins.editor.url_or_file_hint": "Ссылка на видео или путь к файлу",
+  "collins.files.title": "Видео с компьютера",
+  "collins.files.place.videos": "Видео",
+  "collins.files.place.downloads": "Загрузки",
+  "collins.files.place.desktop": "Рабочий стол",
+  "collins.files.place.home": "Домашняя",
+  "collins.files.place.drives": "Диски",
+  "collins.files.private": "Файлы с компьютера видите только вы.",
+  "collins.files.empty": "Здесь нет папок и видео.",
+  "collins.files.unreadable": "Эту папку нельзя открыть.",
+  "collins.files.mb": "%s МБ",
+  "collins.files.gb": "%s ГБ",
+  "collins.source.file": "Файл",
+  "collins.source.direct": "Прямая ссылка",
+  "collins.invite.local_file": "Файлом с компьютера нельзя поделиться: у других игроков его нет. Загрузите видео в интернет и вставьте ссылку."
 }

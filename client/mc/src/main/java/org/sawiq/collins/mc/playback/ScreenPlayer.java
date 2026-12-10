@@ -6,6 +6,7 @@ import java.util.concurrent.CompletionException;
 import org.sawiq.collins.client.media.MediaDescriptor;
 import org.sawiq.collins.client.media.MediaException;
 import org.sawiq.collins.client.media.MediaSession;
+import org.sawiq.collins.client.resolve.LocalFiles;
 import org.sawiq.collins.client.resolve.PlaybackProblem;
 import org.sawiq.collins.client.resolve.QualityPolicy;
 import org.sawiq.collins.client.resolve.ResolvedMedia;
@@ -153,6 +154,10 @@ public final class ScreenPlayer implements AutoCloseable {
     /** New server state for this screen. A different media URL starts over; everything else is followed live. */
     public void update(ScreenState next) {
         boolean mediaChanged = screen == null || !screen.media().url().equals(next.media().url());
+        if (screen != null && screen.timeline().hasKnownDuration() && !next.timeline().hasKnownDuration()) {
+            // The same link was shown again and the timeline forgot its length; tell it once more.
+            durationReported = false;
+        }
         boolean boundsChanged = screen == null || !screen.bounds().equals(next.bounds());
         screen = next;
         if (boundsChanged) {
@@ -217,10 +222,23 @@ public final class ScreenPlayer implements AutoCloseable {
     }
 
     private void startResolve() {
+        String url = screen.media().url();
         if (resolved == null) {
-            pendingResolve = context.resolver().resolve(screen.media().url());
+            pendingResolve = LocalFiles.isFileUrl(url) ? resolveLocalFile(url) : context.resolver().resolve(url);
         }
         phase = Phase.RESOLVING;
+    }
+
+    /** Files open only for the player's own screens; one sent by a server is refused without touching the disk. */
+    private CompletableFuture<ResolvedMedia> resolveLocalFile(String url) {
+        if (!context.mayOpenLocalFile(screen)) {
+            return CompletableFuture.failedFuture(new MediaException("Local files play only on personal screens"));
+        }
+        try {
+            return CompletableFuture.completedFuture(LocalFiles.resolve(url));
+        } catch (MediaException e) {
+            return CompletableFuture.failedFuture(e);
+        }
     }
 
     private void finishResolve(double pixelsPerBlock) {
@@ -256,8 +274,10 @@ public final class ScreenPlayer implements AutoCloseable {
         long landing = sharesTimeline() ? landingAhead(target, OPEN_LEAD) : target;
         long startUs = media.live() ? 0 : landing * 1000;
         int boxHeight = Math.max(144, targetHeight);
+        boolean localFile = LocalFiles.isFileUrl(screen.media().url()) && context.mayOpenLocalFile(screen);
+        MediaDescriptor.NetworkSettings network = localFile ? context.network().withFiles() : context.network();
         MediaDescriptor descriptor = new MediaDescriptor(video, separateAudio, startUs, context.hardwareDecode(), true,
-                context.network(), new MediaDescriptor.Box(boxHeight * 2, boxHeight));
+                network, new MediaDescriptor.Box(boxHeight * 2, boxHeight));
         try {
             playback = MediaPlayback.open(descriptor, context.audio());
         } catch (MediaException e) {
@@ -292,6 +312,9 @@ public final class ScreenPlayer implements AutoCloseable {
         if (playback.state() == MediaSession.State.FAILED) {
             fail(playback.error());
             return;
+        }
+        if (!durationReported && !screen.timeline().hasKnownDuration()) {
+            reportDuration(playback.info());
         }
         Timeline timeline = screen.timeline();
         if (resolved != null && resolved.live()) {

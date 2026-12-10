@@ -12,6 +12,10 @@ import java.util.Set;
  * web address: other schemes, embedded credentials, literal loopback/private/link-local addresses and
  * internal host names. It cannot see where a host name resolves to; the client network layer repeats the
  * check against the resolved address before connecting.
+ *
+ * <p>{@code file:} links are accepted only by the policy of a player's own personal screens. A server never
+ * accepts them: the file would exist on one disk only, and letting a server point clients at their own files
+ * is exactly what must not happen.
  */
 public final class MediaUrlPolicy {
 
@@ -20,16 +24,22 @@ public final class MediaUrlPolicy {
     private static final Set<String> INTERNAL_HOST_SUFFIXES = Set.of(".local", ".localhost", ".internal", ".lan", ".home.arpa");
 
     private final boolean allowPlainHttp;
+    private final boolean allowLocalFiles;
 
     public MediaUrlPolicy(boolean allowPlainHttp) {
+        this(allowPlainHttp, false);
+    }
+
+    public MediaUrlPolicy(boolean allowPlainHttp, boolean allowLocalFiles) {
         this.allowPlainHttp = allowPlainHttp;
+        this.allowLocalFiles = allowLocalFiles;
     }
 
     /** Result of a URL check; {@link Rejected#reason()} is a stable machine-readable key for localization. */
     public sealed interface Verdict permits Accepted, Rejected {
     }
 
-    /** @param url the trimmed URL that should be stored */
+    /** @param url the trimmed URL that should be stored; {@code host} is empty for a local file */
     public record Accepted(String url, String host) implements Verdict {
     }
 
@@ -60,6 +70,9 @@ public final class MediaUrlPolicy {
             return new Rejected(Reason.MALFORMED);
         }
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if (scheme.equals("file") && allowLocalFiles) {
+            return checkLocalFile(uri, url);
+        }
         if (!scheme.equals("https") && !(allowPlainHttp && scheme.equals("http"))) {
             return new Rejected(Reason.SCHEME_NOT_ALLOWED);
         }
@@ -75,6 +88,14 @@ public final class MediaUrlPolicy {
             return new Rejected(Reason.HOST_NOT_PUBLIC);
         }
         return new Accepted(url, host);
+    }
+
+    /** A file on this computer: an absolute path and nothing else, so no network shares ({@code file://host/}). */
+    private static Verdict checkLocalFile(URI uri, String url) {
+        String authority = uri.getRawAuthority();
+        boolean plainPath = uri.getPath() != null && uri.getPath().startsWith("/")
+                && (authority == null || authority.isEmpty()) && uri.getRawQuery() == null && uri.getRawFragment() == null;
+        return plainPath ? new Accepted(url, "") : new Rejected(Reason.MALFORMED);
     }
 
     static boolean isPublicHostName(String host) {

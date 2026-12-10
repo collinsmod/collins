@@ -19,7 +19,8 @@ import java.util.Map;
  * or image.
  */
 public enum Icon {
-    PLAY, PAUSE, STOP, BACK, FORWARD, VOLUME, MUTED, FULLSCREEN, SETTINGS, CLOSE, LINK, LOOP, TRASH, LIST, INVITE, FIT;
+    PLAY, PAUSE, STOP, BACK, FORWARD, VOLUME, MUTED, FULLSCREEN, SETTINGS, CLOSE, LINK, LOOP, TRASH, LIST, INVITE, FIT,
+    FOLDER, FILM, UP;
 
     private static final BasicStroke LINE = new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
     /** Rounds the corners of filled shapes such as the play triangle. */
@@ -131,6 +132,30 @@ public enum Icon {
                 line(area, new RoundRectangle2D.Double(3, 5, 18, 14, 5, 5));
                 line(area, polyline(7.5, 11.5, 7.5, 9, 10, 9));
                 line(area, polyline(16.5, 12.5, 16.5, 15, 14, 15));
+            }
+            case FOLDER -> {
+                Path2D folder = new Path2D.Double();
+                folder.moveTo(3, 17.5);
+                folder.lineTo(3, 6.5);
+                folder.quadTo(3, 4.5, 5, 4.5);
+                folder.lineTo(9.5, 4.5);
+                folder.lineTo(11.5, 7);
+                folder.lineTo(19, 7);
+                folder.quadTo(21, 7, 21, 9);
+                folder.lineTo(21, 17.5);
+                folder.quadTo(21, 19.5, 19, 19.5);
+                folder.lineTo(5, 19.5);
+                folder.quadTo(3, 19.5, 3, 17.5);
+                folder.closePath();
+                line(area, folder);
+            }
+            case FILM -> {
+                line(area, new RoundRectangle2D.Double(4, 3, 16, 18, 4, 4));
+                solid(area, polygon(10, 8.5, 15.5, 12, 10, 15.5));
+            }
+            case UP -> {
+                line(area, new Line2D.Double(12, 19, 12, 5.5));
+                line(area, polyline(6.5, 11, 12, 5.5, 17.5, 11));
             }
         }
         return area;

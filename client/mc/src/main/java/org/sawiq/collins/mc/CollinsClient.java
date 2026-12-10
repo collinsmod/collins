@@ -456,6 +456,13 @@ public final class CollinsClient {
         }
 
         @Override
+        public boolean mayOpenLocalFile(ScreenState screen) {
+            return localScreens != null && localScreens.find(screen.id())
+                    .map(local -> local.media().url().equals(screen.media().url()))
+                    .orElse(false);
+        }
+
+        @Override
         public void reportDuration(ScreenId screen, String mediaUrl, long durationMs) {
             if (localScreens != null && localScreens.contains(screen)) {
                 localScreens.reportDuration(screen, mediaUrl, durationMs);

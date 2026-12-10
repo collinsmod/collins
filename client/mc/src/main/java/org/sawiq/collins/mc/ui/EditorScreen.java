@@ -2,6 +2,7 @@ package org.sawiq.collins.mc.ui;
 
 import java.awt.Color;
 import java.awt.Font;
+import java.nio.file.Path;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -9,6 +10,7 @@ import java.util.Optional;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import org.sawiq.collins.client.net.ClientConnection;
+import org.sawiq.collins.client.resolve.LocalFiles;
 import org.sawiq.collins.client.resolve.PlaybackProblem;
 import org.sawiq.collins.domain.media.MediaRef;
 import org.sawiq.collins.domain.playback.PlaybackMode;
@@ -116,9 +118,17 @@ public final class EditorScreen extends BoothScreen {
 
         row += px(62);
         int showWidth = px(132);
-        urlField = add(new TextField(I18n.get("collins.editor.url_hint"), 2048, url -> setMedia()));
-        urlField.at(left, row, inner - showWidth - px(10), px(40));
-        urlField.setText(state().media().url());
+        boolean files = control.editing().isPersonal();
+        int fileRoom = files ? px(50) : 0;
+        String hint = files ? "collins.editor.url_or_file_hint" : "collins.editor.url_hint";
+        urlField = add(new TextField(I18n.get(hint), 2048, url -> setMedia()));
+        urlField.at(left, row, inner - showWidth - px(10) - fileRoom, px(40));
+        urlField.setText(LocalFiles.shown(state().media().url()));
+        if (files) {
+            allowedOnly(add(Button.icon(Icon.FOLDER, Button.Style.SECONDARY,
+                    () -> GuiAccess.setScreen(new FilePickerScreen(this, this::showFile))))
+                    .at(right - showWidth - px(10) - px(40), row, px(40), px(40)), ActionKind.SET_MEDIA);
+        }
         addShowButton(right - showWidth, row, showWidth, px(40));
 
         row += px(52);
@@ -354,6 +364,8 @@ public final class EditorScreen extends BoothScreen {
             case "vk" -> "VK Video";
             case "rutube" -> "RuTube";
             case "twitch" -> "Twitch";
+            case LocalFiles.PLATFORM -> I18n.get("collins.source.file");
+            case "direct" -> I18n.get("collins.source.direct");
             case "" -> "";
             default -> platform.substring(0, 1).toUpperCase(Locale.ROOT) + platform.substring(1);
         };
@@ -395,7 +407,17 @@ public final class EditorScreen extends BoothScreen {
             return;
         }
         String url = urlField.text().strip();
+        if (control.editing().isPersonal()) {
+            url = LocalFiles.fromInput(url);
+        }
         control.perform(new ScreenAction.SetMedia(url.isEmpty() ? MediaRef.NONE : MediaRef.of(url)), this::onResult);
+    }
+
+    /** Puts a file picked from this computer on the screen. */
+    private void showFile(Path file) {
+        urlField.setText(file.toString());
+        control.perform(new ScreenAction.SetMedia(new MediaRef(LocalFiles.urlOf(file), file.getFileName().toString())),
+                this::onResult);
     }
 
     private void requestShare() {
