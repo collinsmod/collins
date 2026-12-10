@@ -1,6 +1,8 @@
 pluginManagement {
     includeBuild("build-logic")
-    val loomVersion = "1.18.2"
+    // Loom 1.18 cannot read 26.4's version metadata; newer versions get 1.19, the rest keep the proven 1.18.
+    val targetMc = providers.gradleProperty("collins.mc").getOrElse("")
+    val loomVersion = providers.gradleProperty("collins.loom").getOrElse(if (targetMc.startsWith("26.4")) "1.19.7" else "1.18.2")
     val modDevVersion = "2.0.147"
     val forgeGradleVersion = "7.0.40"
     resolutionStrategy {
