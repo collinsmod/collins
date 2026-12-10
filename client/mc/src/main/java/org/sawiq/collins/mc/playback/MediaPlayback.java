@@ -85,6 +85,17 @@ final class MediaPlayback implements AutoCloseable {
         }
     }
 
+    /**
+     * Whether playback could start right now without waiting for data: sound queued for media with sound,
+     * a decoded picture otherwise.
+     */
+    boolean isPrimed() {
+        if (!ready) {
+            return false;
+        }
+        return audio != null ? audio.isPrimed() : session.stats().queuedFrames() > 0;
+    }
+
     void setRate(double rate) {
         clock.setRate(rate, System.nanoTime());
     }

@@ -3,6 +3,7 @@ package org.sawiq.collins.mc.ui;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import org.sawiq.collins.client.net.ClientConnection;
+import org.sawiq.collins.client.sync.WallClock;
 import org.sawiq.collins.domain.media.MediaRef;
 import org.sawiq.collins.domain.screen.ScreenId;
 import org.sawiq.collins.mc.local.LocalScreens;
@@ -41,7 +42,7 @@ public interface ScreenEditing {
 
             @Override
             public long nowMs() {
-                return connection.clockSync().serverTime(System.currentTimeMillis());
+                return connection.clockSync().serverTime(WallClock.nowMs());
             }
 
             @Override

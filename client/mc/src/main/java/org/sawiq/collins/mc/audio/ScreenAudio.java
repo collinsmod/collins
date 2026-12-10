@@ -6,6 +6,7 @@ import org.lwjgl.openal.AL10;
 import org.lwjgl.openal.AL11;
 import org.lwjgl.openal.ALC10;
 import org.lwjgl.openal.EXTEfx;
+import org.lwjgl.openal.SOFTSourceLatency;
 import org.lwjgl.system.MemoryUtil;
 import org.sawiq.collins.client.media.MediaSession;
 
@@ -37,6 +38,9 @@ public final class ScreenAudio implements AutoCloseable {
     private final long scratch;
     /** EFX low-pass on the direct path for occlusion, 0 where the device has no EFX. */
     private final int filter;
+    /** AL_SOFT_source_latency: the source position together with how long the device still takes to play it. */
+    private final boolean knowsLatency;
+    private final long[] offsetAndLatency = new long[2];
     private boolean paused;
     private boolean closed;
 
@@ -53,6 +57,7 @@ public final class ScreenAudio implements AutoCloseable {
         AL10.alSourcei(source, AL_DISTANCE_MODEL, AL_LINEAR_DISTANCE);
         AL10.alSourcef(source, AL10.AL_REFERENCE_DISTANCE, 0f);
         AL10.alSourcef(source, AL10.AL_ROLLOFF_FACTOR, 1f);
+        this.knowsLatency = AL10.alIsExtensionPresent("AL_SOFT_source_latency");
         this.filter = createLowPass();
         if (filter != 0) {
             AL10.alSourcei(source, EXTEfx.AL_DIRECT_FILTER, filter);
@@ -90,15 +95,18 @@ public final class ScreenAudio implements AutoCloseable {
         if (closed) {
             return;
         }
+        int state = AL10.alGetSourcei(source, AL10.AL_SOURCE_STATE);
+        if (paused && state == AL10.AL_STOPPED) {
+            // A stopped source reports every queued buffer as processed; refilling here would eat the stream.
+            return;
+        }
         int processed = AL10.alGetSourcei(source, AL10.AL_BUFFERS_PROCESSED);
         for (int i = 0; i < processed; i++) {
             int buffer = AL10.alSourceUnqueueBuffers(source);
             queued.pollFirst();
             free.addLast(buffer);
         }
-        if (paused) {
-            return;
-        }
+        // Buffers are filled while paused as well, so a held start begins with sound ready instead of a gap.
         while (!free.isEmpty()) {
             int frames = session.readAudio(scratch, FRAMES_PER_BUFFER);
             if (frames <= 0) {
@@ -109,8 +117,7 @@ public final class ScreenAudio implements AutoCloseable {
             AL10.alSourceQueueBuffers(source, buffer);
             queued.addLast(new Queued(buffer, session.lastAudioPtsUs(), frames));
         }
-        int state = AL10.alGetSourcei(source, AL10.AL_SOURCE_STATE);
-        if (state != AL10.AL_PLAYING && queued.size() >= 2) {
+        if (!paused && AL10.alGetSourcei(source, AL10.AL_SOURCE_STATE) != AL10.AL_PLAYING && queued.size() >= 2) {
             AL10.alSourcePlay(source);
         }
     }
@@ -121,8 +128,21 @@ public final class ScreenAudio implements AutoCloseable {
         if (closed || head == null || head.ptsUs() == Long.MIN_VALUE) {
             return Long.MIN_VALUE;
         }
-        int offset = AL10.alGetSourcei(source, AL11.AL_SAMPLE_OFFSET);
-        return head.ptsUs() + (long) Math.min(offset, head.frames()) * 1_000_000L / MediaSession.AUDIO_RATE;
+        if (!knowsLatency) {
+            int offset = AL10.alGetSourcei(source, AL11.AL_SAMPLE_OFFSET);
+            return head.ptsUs() + (long) Math.min(offset, head.frames()) * 1_000_000L / MediaSession.AUDIO_RATE;
+        }
+        // The offset is 32.32 fixed point in frames; the latency is what the mixer and device still hold, so
+        // subtracting it gives what comes out of the speakers. Machines differ here by tens of milliseconds.
+        SOFTSourceLatency.alGetSourcei64vSOFT(source, SOFTSourceLatency.AL_SAMPLE_OFFSET_LATENCY_SOFT, offsetAndLatency);
+        long frames = Math.min(offsetAndLatency[0] >> 32, head.frames());
+        long latencyUs = paused ? 0 : offsetAndLatency[1] / 1000;
+        return head.ptsUs() + frames * 1_000_000L / MediaSession.AUDIO_RATE - latencyUs;
+    }
+
+    /** True when enough sound is queued to start playing at once. */
+    public synchronized boolean isPrimed() {
+        return !closed && queued.size() >= 2 && queued.peekFirst().ptsUs() != Long.MIN_VALUE;
     }
 
     public synchronized boolean isStarved() {
@@ -152,6 +172,8 @@ public final class ScreenAudio implements AutoCloseable {
             free.addLast(AL10.alSourceUnqueueBuffers(source));
         }
         queued.clear();
+        // Back to the initial state: new buffers then wait as pending instead of counting as played.
+        AL10.alSourceRewind(source);
     }
 
     /**

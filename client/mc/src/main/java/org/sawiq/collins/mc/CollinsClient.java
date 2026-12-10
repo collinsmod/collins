@@ -21,6 +21,7 @@ import org.sawiq.collins.client.resolve.platform.TwitchResolver;
 import org.sawiq.collins.client.resolve.platform.VimeoResolver;
 import org.sawiq.collins.client.resolve.platform.VkResolver;
 import org.sawiq.collins.client.resolve.platform.YouTubeResolver;
+import org.sawiq.collins.client.sync.WallClock;
 import org.sawiq.collins.domain.screen.ScreenId;
 import org.sawiq.collins.mc.audio.AudioPump;
 import org.sawiq.collins.mc.audio.Occlusion;
@@ -169,7 +170,7 @@ public final class CollinsClient {
 
     public void onJoin() {
         onDisconnect();
-        connection = new ClientConnection(bridge::sendToServer, System::currentTimeMillis);
+        connection = new ClientConnection(bridge::sendToServer, WallClock::nowMs);
         playback = new PlaybackManager(new Context(), new PlaybackManager.Budget(config.maxActive(), config.maxDistance()));
         connection.screens().addListener(playback);
         LocalPlayer self = Minecraft.getInstance().player;
@@ -440,7 +441,7 @@ public final class CollinsClient {
             boolean personal = localScreens != null && localScreens.contains(screen.id());
             return personal || connection == null
                     ? System.currentTimeMillis()
-                    : connection.clockSync().serverTime(System.currentTimeMillis());
+                    : connection.clockSync().serverTime(WallClock.nowMs());
         }
 
         @Override

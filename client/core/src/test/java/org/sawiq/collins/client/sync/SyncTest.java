@@ -35,7 +35,7 @@ class SyncTest {
 
     @Test
     void smallDriftIsIgnored() {
-        assertInstanceOf(DriftPolicy.None.class, DriftPolicy.decide(10_000, 10_050, 0));
+        assertInstanceOf(DriftPolicy.None.class, DriftPolicy.decide(10_000, 10_030, 0));
     }
 
     @Test
@@ -52,5 +52,17 @@ class SyncTest {
     void largeDriftSeeksButRespectsCooldown() {
         assertEquals(new DriftPolicy.Seek(20_000), DriftPolicy.decide(10_000, 20_000, 10_000));
         assertInstanceOf(DriftPolicy.None.class, DriftPolicy.decide(10_000, 20_000, 500));
+    }
+
+    @Test
+    void aRunningCorrectionContinuesUntilSettled() {
+        assertInstanceOf(DriftPolicy.Nudge.class, DriftPolicy.decide(10_000, 10_030, 0, true));
+        assertInstanceOf(DriftPolicy.None.class, DriftPolicy.decide(10_000, 10_010, 0, true));
+    }
+
+    @Test
+    void smallNudgesStayBelowAnAudibleRate() {
+        var nudge = (DriftPolicy.Nudge) DriftPolicy.decide(10_000, 10_060, 0);
+        assertTrue(nudge.rate() > 1 && nudge.rate() < 1.005);
     }
 }

@@ -9,8 +9,10 @@ package org.sawiq.collins.client.sync;
  */
 public final class DriftPolicy {
 
-    /** Drift below this is ignored. */
-    public static final long TOLERANCE_MS = 80;
+    /** Drift below this is left alone. */
+    public static final long TOLERANCE_MS = 40;
+    /** Once a correction runs, it continues until drift is this small, so it does not flap at the edge. */
+    public static final long SETTLED_MS = 12;
     /** Drift above this is fixed with a seek instead of a rate change. */
     public static final long SEEK_THRESHOLD_MS = 600;
     /**
@@ -38,21 +40,27 @@ public final class DriftPolicy {
     private DriftPolicy() {
     }
 
-    /**
-     * @param localMs        where local playback is
-     * @param targetMs       where the shared timeline says playback should be
-     * @param msSinceLastSeek time since the last corrective seek
-     */
     public static Correction decide(long localMs, long targetMs, long msSinceLastSeek) {
+        return decide(localMs, targetMs, msSinceLastSeek, false);
+    }
+
+    /**
+     * @param localMs         where local playback is
+     * @param targetMs        where the shared timeline says playback should be
+     * @param msSinceLastSeek time since the last corrective seek
+     * @param correcting      whether the previous decision was a nudge
+     */
+    public static Correction decide(long localMs, long targetMs, long msSinceLastSeek, boolean correcting) {
         long drift = targetMs - localMs;
         long magnitude = Math.abs(drift);
-        if (magnitude <= TOLERANCE_MS) {
+        if (magnitude <= (correcting ? SETTLED_MS : TOLERANCE_MS)) {
             return new None();
         }
         if (magnitude >= SEEK_THRESHOLD_MS) {
             return msSinceLastSeek >= SEEK_COOLDOWN_MS ? new Seek(targetMs) : new None();
         }
-        double nudge = Math.min(MAX_RATE_NUDGE, magnitude / 20_000.0);
+        // 1 % per 150 ms of drift: 100 ms is made up in about 15 s, and small drift stays far below audible.
+        double nudge = Math.clamp(magnitude / 15_000.0, 0.001, MAX_RATE_NUDGE);
         return new Nudge(drift > 0 ? 1 + nudge : 1 - nudge);
     }
 }

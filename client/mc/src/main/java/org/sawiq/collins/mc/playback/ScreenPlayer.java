@@ -10,6 +10,8 @@ import org.sawiq.collins.client.resolve.PlaybackProblem;
 import org.sawiq.collins.client.resolve.QualityPolicy;
 import org.sawiq.collins.client.resolve.ResolvedMedia;
 import org.sawiq.collins.client.sync.DriftPolicy;
+import org.sawiq.collins.client.sync.SeekLead;
+import org.sawiq.collins.client.sync.WallClock;
 import org.sawiq.collins.domain.playback.PlaybackMode;
 import org.sawiq.collins.domain.playback.Timeline;
 import org.sawiq.collins.mc.CollinsClient;
@@ -44,6 +46,15 @@ public final class ScreenPlayer implements AutoCloseable {
     /** How long a parked session is kept before it is closed. */
     private static final long WARM_KEEP_MS = 15_000;
     private static final int OCCLUSION_EVERY_TICKS = 4;
+    /** How far ahead to open and to seek, learned from how long the network took; shared by all screens. */
+    private static final SeekLead OPEN_LEAD = new SeekLead(2_500);
+    private static final SeekLead SEEK_LEAD = new SeekLead(800);
+    /**
+     * How much before the timeline reaches a held position the start is let go: ticks come every 50 ms and the
+     * first sound takes a moment to come out. Learned from the drift seen shortly after each start.
+     */
+    private static long startEarlyMs = 60;
+    private static final long START_SETTLE_MS = 500;
 
     private final PlayerContext context;
     private final ScreenTexture texture = new ScreenTexture();
@@ -67,6 +78,15 @@ public final class ScreenPlayer implements AutoCloseable {
     private double pitch = 1.0;
     private double occlusion;
     private int occlusionTicks;
+    /** Media time a held start waits at, or -1 when not holding. */
+    private long holdAtMs = -1;
+    private SeekLead holdLead;
+    private long holdReadyAtMs;
+    /** Set when a held start had to begin before its data was there; cleared once it plays. */
+    private long startedUnreadyAtMs;
+    private boolean nudging;
+    /** When the last held start was let go, until its drift has been measured once. */
+    private long startedAtMs;
 
     public ScreenPlayer(PlayerContext context, ScreenState screen) {
         this.context = context;
@@ -232,7 +252,9 @@ public final class ScreenPlayer implements AutoCloseable {
                 : new MediaDescriptor.Track(choice.video().url(), media.headers(), choice.video().format());
         MediaDescriptor.Track separateAudio = choice.audio()
                 .map(a -> new MediaDescriptor.Track(a.url(), media.headers(), a.format())).orElse(null);
-        long startUs = media.live() ? 0 : Math.max(0, targetPositionMs()) * 1000;
+        long target = Math.max(0, targetPositionMs());
+        long landing = sharesTimeline() ? landingAhead(target, OPEN_LEAD) : target;
+        long startUs = media.live() ? 0 : landing * 1000;
         int boxHeight = Math.max(144, targetHeight);
         MediaDescriptor descriptor = new MediaDescriptor(video, separateAudio, startUs, context.hardwareDecode(), true,
                 context.network(), new MediaDescriptor.Box(boxHeight * 2, boxHeight));
@@ -245,7 +267,11 @@ public final class ScreenPlayer implements AutoCloseable {
         sessionUrl = screen.media().url();
         videoHeight = choice.video() == null ? 0 : choice.video().height();
         seenEpoch = screen.timeline().epoch();
-        lastSeekWallMs = System.currentTimeMillis();
+        lastSeekWallMs = WallClock.nowMs();
+        holdAtMs = -1;
+        if (!media.live() && landing != target) {
+            hold(landing, OPEN_LEAD);
+        }
         phase = Phase.OPENING;
     }
 
@@ -268,33 +294,120 @@ public final class ScreenPlayer implements AutoCloseable {
             return;
         }
         Timeline timeline = screen.timeline();
-        playback.setPaused(timeline.paused());
         if (resolved != null && resolved.live()) {
+            playback.setPaused(timeline.paused());
             return;
         }
         long target = targetPositionMs();
         if (timeline.epoch() != seenEpoch) {
             seenEpoch = timeline.epoch();
-            seek(target);
+            seekTo(target);
             return;
         }
-        if (timeline.paused() || screen.mode() == PlaybackMode.LOCAL) {
+        if (holdAtMs >= 0) {
+            if (sharesTimeline()) {
+                continueHold(target);
+            } else {
+                // Paused or switched to "each on their own" while waiting ahead: go to the exact spot instead.
+                seekTo(target);
+            }
+            return;
+        }
+        playback.setPaused(timeline.paused());
+        noteLateStart();
+        if (!sharesTimeline()) {
             setPitch(1.0);
             return;
         }
         long local = playback.positionUs() / 1000;
-        long sinceSeek = System.currentTimeMillis() - lastSeekWallMs;
-        switch (DriftPolicy.decide(local, target, sinceSeek)) {
+        long sinceSeek = WallClock.nowMs() - lastSeekWallMs;
+        learnStartDelay(target - local);
+        DriftPolicy.Correction correction = DriftPolicy.decide(local, target, sinceSeek, nudging);
+        nudging = correction instanceof DriftPolicy.Nudge;
+        switch (correction) {
             case DriftPolicy.None none -> setPitch(1.0);
             case DriftPolicy.Nudge nudge -> setPitch(nudge.rate());
-            case DriftPolicy.Seek seek -> seek(seek.targetMs());
+            case DriftPolicy.Seek seek -> seekTo(seek.targetMs());
         }
     }
 
-    private void seek(long targetMs) {
-        playback.seek(Math.max(0, targetMs) * 1000);
-        lastSeekWallMs = System.currentTimeMillis();
+    /** Whether this screen plays along a running shared timeline, as opposed to paused or everyone on their own. */
+    private boolean sharesTimeline() {
+        return !screen.timeline().paused() && screen.mode() != PlaybackMode.LOCAL;
+    }
+
+    /**
+     * Jumps to the shared position. While the timeline runs the jump goes a little ahead and waits there, so
+     * playback starts in step with everyone else instead of behind by however long loading took.
+     */
+    private void seekTo(long targetMs) {
+        long landing = sharesTimeline() ? landingAhead(targetMs, SEEK_LEAD) : targetMs;
+        playback.seek(Math.max(0, landing) * 1000);
+        lastSeekWallMs = WallClock.nowMs();
         setPitch(1.0);
+        nudging = false;
+        startedUnreadyAtMs = 0;
+        startedAtMs = 0;
+        holdAtMs = -1;
+        if (landing != targetMs) {
+            hold(landing, SEEK_LEAD);
+        } else {
+            playback.setPaused(screen.timeline().paused());
+        }
+    }
+
+    /** {@code targetMs} plus the learned lead, or {@code targetMs} itself where a lead would run past the end. */
+    private long landingAhead(long targetMs, SeekLead lead) {
+        long landing = targetMs + lead.leadMs();
+        Timeline timeline = screen.timeline();
+        return timeline.hasKnownDuration() && landing >= timeline.durationMs() ? targetMs : landing;
+    }
+
+    private void hold(long atMs, SeekLead lead) {
+        holdAtMs = atMs;
+        holdLead = lead;
+        holdReadyAtMs = 0;
+        playback.setPaused(true);
+    }
+
+    /** Waits at the landing point until the shared timeline reaches it, then starts and learns from the wait. */
+    private void continueHold(long targetMs) {
+        long now = WallClock.nowMs();
+        if (holdReadyAtMs == 0 && playback.isPrimed()) {
+            holdReadyAtMs = now;
+        }
+        if (targetMs + startEarlyMs < holdAtMs) {
+            playback.setPaused(true);
+            return;
+        }
+        if (holdReadyAtMs != 0) {
+            holdLead.readyEarly(now - holdReadyAtMs);
+        } else {
+            startedUnreadyAtMs = now;
+        }
+        holdAtMs = -1;
+        lastSeekWallMs = now;
+        startedAtMs = now;
+        playback.setPaused(false);
+    }
+
+    /** Half a second after a held start, its remaining drift says how early the next start should be. */
+    private void learnStartDelay(long driftMs) {
+        if (startedAtMs == 0 || startedUnreadyAtMs != 0 || WallClock.nowMs() - startedAtMs < START_SETTLE_MS) {
+            return;
+        }
+        startedAtMs = 0;
+        startEarlyMs = Math.clamp(startEarlyMs + driftMs / 2, 0, 300);
+    }
+
+    /** A start that had to wait for data tells the lead it was too short. */
+    private void noteLateStart() {
+        if (startedUnreadyAtMs != 0 && playback.isPrimed()) {
+            holdLead.readyLate(WallClock.nowMs() - startedUnreadyAtMs);
+            startedUnreadyAtMs = 0;
+            // Its drift comes from the missing data, not from the start delay; learning from it would overshoot.
+            startedAtMs = 0;
+        }
     }
 
     private void setPitch(double rate) {
