@@ -27,6 +27,11 @@ public interface CommandBridge<S> {
     /** Re-reads configuration files; returns a failure message or empty on success. */
     Optional<String> reload();
 
+    /** Argument types the platform's command tree accepts. */
+    default CommandArguments arguments() {
+        return CommandArguments.BRIGADIER;
+    }
+
     /** A sender's place in the world. */
     record Location(String dimension, double x, double y, double z) {
     }

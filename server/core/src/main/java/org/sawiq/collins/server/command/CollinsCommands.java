@@ -85,13 +85,13 @@ public final class CollinsCommands<S> {
                 .then(playlistCommand())
                 .then(shareCommands.build())
                 .then(literal("reload")
-                        .requires(source -> bridge.actor(source).hasPermission(Permission.ADMIN_RELOAD))
+                        .requires(bridge.arguments().requirement(source -> bridge.actor(source).hasPermission(Permission.ADMIN_RELOAD)))
                         .executes(ctx -> reload(ctx.getSource())));
         return root.build();
     }
 
     private LiteralArgumentBuilder<S> createCommand() {
-        RequiredArgumentBuilder<S, String> name = RequiredArgumentBuilder.<S, String>argument("name", StringArgumentType.string())
+        RequiredArgumentBuilder<S, String> name = RequiredArgumentBuilder.<S, String>argument("name", bridge.arguments().string())
                 .executes(ctx -> create(ctx.getSource(), StringArgumentType.getString(ctx, "name")));
         return literal("create").then(name);
     }
@@ -101,19 +101,19 @@ public final class CollinsCommands<S> {
     }
 
     private LiteralArgumentBuilder<S> urlCommand() {
-        RequiredArgumentBuilder<S, String> url = RequiredArgumentBuilder.<S, String>argument("url", StringArgumentType.greedyString())
+        RequiredArgumentBuilder<S, String> url = RequiredArgumentBuilder.<S, String>argument("url", bridge.arguments().greedyString())
                 .executes(ctx -> act(ctx, new ScreenAction.SetMedia(MediaRef.of(StringArgumentType.getString(ctx, "url")))));
         return literal("url").then(screenArg().then(url));
     }
 
     private LiteralArgumentBuilder<S> seekCommand() {
-        RequiredArgumentBuilder<S, String> time = RequiredArgumentBuilder.<S, String>argument("time", StringArgumentType.greedyString())
+        RequiredArgumentBuilder<S, String> time = RequiredArgumentBuilder.<S, String>argument("time", bridge.arguments().greedyString())
                 .executes(this::seek);
         return literal("seek").then(screenArg().then(time));
     }
 
     private LiteralArgumentBuilder<S> loopCommand() {
-        RequiredArgumentBuilder<S, Boolean> enabled = RequiredArgumentBuilder.<S, Boolean>argument("enabled", BoolArgumentType.bool())
+        RequiredArgumentBuilder<S, Boolean> enabled = RequiredArgumentBuilder.<S, Boolean>argument("enabled", bridge.arguments().bool())
                 .executes(ctx -> act(ctx, new ScreenAction.SetLoop(BoolArgumentType.getBool(ctx, "enabled"))));
         return literal("loop").then(screenArg().then(enabled));
     }
@@ -127,23 +127,23 @@ public final class CollinsCommands<S> {
     }
 
     private LiteralArgumentBuilder<S> volumeCommand() {
-        RequiredArgumentBuilder<S, Integer> percent = RequiredArgumentBuilder.<S, Integer>argument("percent", IntegerArgumentType.integer(0, 200))
+        RequiredArgumentBuilder<S, Integer> percent = RequiredArgumentBuilder.<S, Integer>argument("percent", bridge.arguments().integer(0, 200))
                 .executes(ctx -> withScreen(ctx, screen -> apply(ctx.getSource(), screen, new ScreenAction.SetSettings(
                         screen.settings().withVolume(IntegerArgumentType.getInteger(ctx, "percent") / 100f)))));
         return literal("volume").then(screenArg().then(percent));
     }
 
     private LiteralArgumentBuilder<S> radiusCommand() {
-        RequiredArgumentBuilder<S, Integer> blocks = RequiredArgumentBuilder.<S, Integer>argument("blocks", IntegerArgumentType.integer(1, 256))
+        RequiredArgumentBuilder<S, Integer> blocks = RequiredArgumentBuilder.<S, Integer>argument("blocks", bridge.arguments().integer(1, 256))
                 .executes(ctx -> withScreen(ctx, screen -> apply(ctx.getSource(), screen, new ScreenAction.SetSettings(
                         screen.settings().withHearRadius(IntegerArgumentType.getInteger(ctx, "blocks"))))));
         return literal("radius").then(screenArg().then(blocks));
     }
 
     private LiteralArgumentBuilder<S> playlistCommand() {
-        RequiredArgumentBuilder<S, String> url = RequiredArgumentBuilder.<S, String>argument("url", StringArgumentType.greedyString())
+        RequiredArgumentBuilder<S, String> url = RequiredArgumentBuilder.<S, String>argument("url", bridge.arguments().greedyString())
                 .executes(ctx -> act(ctx, new ScreenAction.PlaylistAdd(MediaRef.of(StringArgumentType.getString(ctx, "url")))));
-        RequiredArgumentBuilder<S, Boolean> loop = RequiredArgumentBuilder.<S, Boolean>argument("enabled", BoolArgumentType.bool())
+        RequiredArgumentBuilder<S, Boolean> loop = RequiredArgumentBuilder.<S, Boolean>argument("enabled", bridge.arguments().bool())
                 .executes(ctx -> withScreen(ctx, screen -> apply(ctx.getSource(), screen, new ScreenAction.PlaylistOptions(
                         BoolArgumentType.getBool(ctx, "enabled"), screen.playlist().autoAdvance()))));
         RequiredArgumentBuilder<S, String> screen = screenArg()
@@ -171,11 +171,11 @@ public final class CollinsCommands<S> {
             }
             return builder.buildFuture();
         };
-        return RequiredArgumentBuilder.<S, String>argument(SCREEN, StringArgumentType.string()).suggests(suggestions);
+        return RequiredArgumentBuilder.<S, String>argument(SCREEN, bridge.arguments().string()).suggests(bridge.arguments().suggestions(suggestions));
     }
 
     private RequiredArgumentBuilder<S, Integer> entryArg() {
-        return RequiredArgumentBuilder.argument("number", IntegerArgumentType.integer(1, 200));
+        return RequiredArgumentBuilder.argument("number", bridge.arguments().integer(1, 200));
     }
 
     private static <S> int entryIndex(CommandContext<S> ctx) {
@@ -280,6 +280,9 @@ public final class CollinsCommands<S> {
     }
 
     private int reload(S source) {
+        if (!bridge.actor(source).hasPermission(Permission.ADMIN_RELOAD)) {
+            return fail(source, "collins.error.forbidden");
+        }
         Optional<String> failure = bridge.reload();
         if (failure.isPresent()) {
             return fail(source, "collins.reload.failed", failure.get());

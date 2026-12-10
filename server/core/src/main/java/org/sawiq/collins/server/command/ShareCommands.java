@@ -32,20 +32,24 @@ final class ShareCommands<S> {
 
     LiteralArgumentBuilder<S> build() {
         return LiteralArgumentBuilder.<S>literal("share")
-                .requires(source -> bridge.actor(source).hasPermission(Permission.SHARE_APPROVE))
+                .requires(bridge.arguments().requirement(source -> bridge.actor(source).hasPermission(Permission.SHARE_APPROVE)))
                 .then(LiteralArgumentBuilder.<S>literal("list").executes(ctx -> list(ctx.getSource())))
                 .then(LiteralArgumentBuilder.<S>literal("approve").then(idArg().executes(ctx -> answer(ctx, true))))
                 .then(LiteralArgumentBuilder.<S>literal("decline").then(idArg().executes(ctx -> answer(ctx, false))));
     }
 
     private RequiredArgumentBuilder<S, String> idArg() {
-        return RequiredArgumentBuilder.<S, String>argument(ID, StringArgumentType.word()).suggests((ctx, builder) -> {
-            current().ifPresent(d -> d.pendingShares().forEach(request -> builder.suggest(ShareIds.shortId(request.id()))));
-            return builder.buildFuture();
-        });
+        return RequiredArgumentBuilder.<S, String>argument(ID, bridge.arguments().word())
+                .suggests(bridge.arguments().suggestions((ctx, builder) -> {
+                    current().ifPresent(d -> d.pendingShares().forEach(request -> builder.suggest(ShareIds.shortId(request.id()))));
+                    return builder.buildFuture();
+                }));
     }
 
     private int list(S source) {
+        if (!bridge.actor(source).hasPermission(Permission.SHARE_APPROVE)) {
+            return reply(source, true, "collins.error.forbidden");
+        }
         String locale = bridge.locale(source);
         List<ShareService.ShareRequest> pending = current().map(ShareDesk::pendingShares).orElse(List.of());
         if (pending.isEmpty()) {
@@ -60,6 +64,9 @@ final class ShareCommands<S> {
 
     private int answer(CommandContext<S> ctx, boolean approve) {
         S source = ctx.getSource();
+        if (!bridge.actor(source).hasPermission(Permission.SHARE_APPROVE)) {
+            return reply(source, true, "collins.error.forbidden");
+        }
         Optional<ShareDesk> current = current();
         Optional<ShareService.ShareRequest> request = current.flatMap(d ->
                 ShareIds.find(d.pendingShares(), StringArgumentType.getString(ctx, ID)));

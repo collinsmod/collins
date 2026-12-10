@@ -1,5 +1,6 @@
 package org.sawiq.collins.mc.compat;
 
+import org.sawiq.collins.server.command.CommandArguments;
 import com.mojang.authlib.GameProfile;
 import java.nio.file.Path;
 import net.minecraft.commands.CommandSourceStack;
@@ -39,5 +40,10 @@ public final class McServerCompat {
     /** A player's name from their game profile. */
     public static String profileName(GameProfile profile) {
         return profile.name();
+    }
+
+    /** Argument types for command trees; Brigadier's own are accepted on this version. */
+    public static CommandArguments commandArguments() {
+        return CommandArguments.BRIGADIER;
     }
 }

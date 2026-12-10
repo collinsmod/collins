@@ -20,6 +20,7 @@ import org.sawiq.collins.domain.screen.BlockPos;
 import org.sawiq.collins.mc.compat.McServerCompat;
 import org.sawiq.collins.server.CollinsServerRuntime;
 import org.sawiq.collins.server.command.CollinsCommands;
+import org.sawiq.collins.server.command.CommandArguments;
 import org.sawiq.collins.server.command.CommandBridge;
 import org.sawiq.collins.server.command.SelectionStore;
 import org.sawiq.collins.server.net.PlayerHandle;
@@ -180,6 +181,11 @@ public final class ModServerSide {
 
     /** Brigadier sources of a vanilla server. */
     private final class Bridge implements CommandBridge<CommandSourceStack> {
+        @Override
+        public CommandArguments arguments() {
+            return McServerCompat.commandArguments();
+        }
+
         @Override
         public Actor actor(CommandSourceStack source) {
             ServerPlayer player = source.getPlayer();

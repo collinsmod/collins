@@ -23,6 +23,8 @@ import org.sawiq.collins.mc.ClientConfig;
 import org.sawiq.collins.mc.CollinsClient;
 import org.sawiq.collins.mc.compat.GuiAccess;
 import org.sawiq.collins.mc.compat.McCompat;
+import org.sawiq.collins.mc.compat.McServerCompat;
+import org.sawiq.collins.server.command.CommandArguments;
 import org.sawiq.collins.mc.ui.EditorScreen;
 import org.sawiq.collins.mc.ui.ScreensScreen;
 import org.sawiq.collins.mc.ui.SettingsScreen;
@@ -40,6 +42,8 @@ import org.sawiq.collins.server.screen.ScreenService;
  * @param <S> the loader's client command source type
  */
 public final class LocalCommands<S> {
+
+    private static final CommandArguments ARGS = McServerCompat.commandArguments();
 
     private final CollinsClient client;
     private final BiConsumer<S, Component> feedback;
@@ -71,13 +75,13 @@ public final class LocalCommands<S> {
     }
 
     private LiteralArgumentBuilder<S> urlCommand() {
-        RequiredArgumentBuilder<S, String> url = RequiredArgumentBuilder.<S, String>argument("url", StringArgumentType.greedyString())
+        RequiredArgumentBuilder<S, String> url = RequiredArgumentBuilder.<S, String>argument("url", ARGS.greedyString())
                 .executes(ctx -> act(ctx, new ScreenAction.SetMedia(MediaRef.of(StringArgumentType.getString(ctx, "url")))));
         return literal("url").then(nameArg().then(url));
     }
 
     private LiteralArgumentBuilder<S> seekCommand() {
-        RequiredArgumentBuilder<S, String> time = RequiredArgumentBuilder.<S, String>argument("time", StringArgumentType.greedyString())
+        RequiredArgumentBuilder<S, String> time = RequiredArgumentBuilder.<S, String>argument("time", ARGS.greedyString())
                 .executes(this::seek);
         return literal("seek").then(nameArg().then(time));
     }
@@ -100,7 +104,7 @@ public final class LocalCommands<S> {
     }
 
     private RequiredArgumentBuilder<S, String> shareIdArg() {
-        return RequiredArgumentBuilder.argument("share", StringArgumentType.word());
+        return RequiredArgumentBuilder.argument("share", ARGS.word());
     }
 
     private int answerShare(CommandContext<S> ctx, boolean approve) {
@@ -114,7 +118,7 @@ public final class LocalCommands<S> {
     }
 
     private LiteralArgumentBuilder<S> proxyCommand() {
-        RequiredArgumentBuilder<S, String> address = RequiredArgumentBuilder.<S, String>argument("proxy", StringArgumentType.greedyString())
+        RequiredArgumentBuilder<S, String> address = RequiredArgumentBuilder.<S, String>argument("proxy", ARGS.greedyString())
                 .executes(ctx -> setProxy(ctx.getSource(), StringArgumentType.getString(ctx, "proxy")));
         return literal("proxy").then(literal("off").executes(ctx -> setProxy(ctx.getSource(), "")))
                 .then(literal("set").then(address));
@@ -125,14 +129,14 @@ public final class LocalCommands<S> {
     }
 
     private RequiredArgumentBuilder<S, String> nameArg() {
-        return RequiredArgumentBuilder.<S, String>argument("name", StringArgumentType.string()).suggests((ctx, builder) -> {
+        return RequiredArgumentBuilder.<S, String>argument("name", ARGS.string()).suggests((ctx, builder) -> {
             client.localScreens().ifPresent(local -> local.all().forEach(screen -> builder.suggest(quoted(screen.name()))));
             return builder.buildFuture();
         });
     }
 
     private RequiredArgumentBuilder<S, Long> idArg() {
-        return RequiredArgumentBuilder.argument("id", LongArgumentType.longArg(1));
+        return RequiredArgumentBuilder.argument("id", ARGS.longArg(1));
     }
 
     private static <S> String name(CommandContext<S> ctx) {
